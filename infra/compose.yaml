@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bookesh
+      POSTGRES_USER: bookesh
+      POSTGRES_PASSWORD: bookesh_dev_only
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - bookesh_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bookesh -d bookesh"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  bookesh_pg:
