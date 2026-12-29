@@ -1,0 +1,167 @@
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.dependencies import get_current_user, get_db
+from app.models import AttemptAnswer, Question, Test, TestAttempt, TestQuestion, User
+
+router = APIRouter(tags=["cbt-attempts"])
+
+
+class AnswerInput(BaseModel):
+    selected_option_ids: list[str] = Field(max_length=8)
+
+
+def as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool = False) -> None:
+    items = db.scalars(select(TestQuestion).where(TestQuestion.test_id == test.id)).all()
+    answers = {a.test_question_id: a for a in db.scalars(
+        select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
+    correct = incorrect = unanswered = total = 0
+    for item in items:
+        answer = answers.get(item.id)
+        selected = set(answer.selected_option_ids if answer else [])
+        if not selected:
+            unanswered += 1
+        else:
+            question = db.get(Question, item.question_id)
+            if question and selected == set(question.correct_option_ids):
+                correct += 1
+                total += item.marks
+            else:
+                incorrect += 1
+                total -= item.negative_marks
+    attempt.score = total
+    attempt.correct_count = correct
+    attempt.incorrect_count = incorrect
+    attempt.unanswered_count = unanswered
+    attempt.status = "expired" if expired else "submitted"
+    attempt.submitted_at = datetime.now(timezone.utc)
+
+
+def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool = True) -> dict:
+    now = datetime.now(timezone.utc)
+    remaining = max(0, int((as_utc(attempt.deadline_at) - now).total_seconds()))
+    result = {"id": attempt.id, "test_id": attempt.test_id, "status": attempt.status,
+              "started_at": attempt.started_at, "deadline_at": attempt.deadline_at,
+              "remaining_seconds": remaining, "score": attempt.score,
+              "correct_count": attempt.correct_count, "incorrect_count": attempt.incorrect_count,
+              "unanswered_count": attempt.unanswered_count}
+    if include_questions and attempt.status == "in_progress":
+        rows = db.execute(select(TestQuestion, Question).join(
+            Question, Question.id == TestQuestion.question_id
+        ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
+        saved = {a.test_question_id: a.selected_option_ids for a in db.scalars(
+            select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
+        result["questions"] = [{"test_question_id": item.id, "position": item.position,
+            "marks": item.marks, "negative_marks": item.negative_marks,
+            "question": {"id": question.id, "type": question.question_type,
+                         "language": question.language, "prompt": question.prompt,
+                         "options": question.options, "subject": question.subject,
+                         "topic": question.topic},
+            "selected_option_ids": saved.get(item.id, [])} for item, question in rows]
+    return result
+
+
+@router.post("/tests/{test_id}/attempts", status_code=201)
+def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    test = db.scalar(select(Test).options(joinedload(Test.items)).where(Test.id == test_id))
+    if not test or test.status != "published":
+        raise HTTPException(status_code=404, detail="Published test not found")
+    if test.is_paid:
+        raise HTTPException(status_code=402, detail="A verified purchase is required for this paid test")
+    now = datetime.now(timezone.utc)
+    if test.available_from and as_utc(test.available_from) > now:
+        raise HTTPException(status_code=409, detail="Test is not available yet")
+    if test.available_until and as_utc(test.available_until) <= now:
+        raise HTTPException(status_code=409, detail="Test availability has ended")
+    existing = db.scalar(select(TestAttempt).where(
+        TestAttempt.user_id == user.id, TestAttempt.test_id == test.id,
+        TestAttempt.status == "in_progress").order_by(TestAttempt.started_at.desc()))
+    if existing:
+        if as_utc(existing.deadline_at) <= now:
+            score_attempt(db, existing, test, expired=True)
+            db.commit()
+        else:
+            return serialize_attempt(db, existing)
+    count = db.scalar(select(func.count()).select_from(TestAttempt).where(
+        TestAttempt.user_id == user.id, TestAttempt.test_id == test.id)) or 0
+    if test.attempt_limit is not None and count >= test.attempt_limit:
+        raise HTTPException(status_code=409, detail="Attempt limit reached")
+    if not test.items:
+        raise HTTPException(status_code=409, detail="Test has no questions")
+    attempt = TestAttempt(user_id=user.id, test_id=test.id,
+                          deadline_at=now + timedelta(minutes=test.duration_minutes))
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+    return serialize_attempt(db, attempt)
+
+
+@router.put("/attempts/{attempt_id}/answers/{test_question_id}")
+def save_answer(attempt_id: str, test_question_id: str, payload: AnswerInput,
+                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
+        TestAttempt.user_id == user.id))
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    test = db.get(Test, attempt.test_id)
+    if attempt.status != "in_progress":
+        raise HTTPException(status_code=409, detail="Attempt is already closed")
+    if as_utc(attempt.deadline_at) <= datetime.now(timezone.utc):
+        score_attempt(db, attempt, test, expired=True)
+        db.commit()
+        raise HTTPException(status_code=409, detail="Time is over; attempt was submitted")
+    item = db.scalar(select(TestQuestion).where(
+        TestQuestion.id == test_question_id, TestQuestion.test_id == test.id))
+    if not item:
+        raise HTTPException(status_code=404, detail="Question is not part of this test")
+    question = db.get(Question, item.question_id)
+    allowed = {option["id"] for option in question.options}
+    if len(set(payload.selected_option_ids)) != len(payload.selected_option_ids) or not set(payload.selected_option_ids).issubset(allowed):
+        raise HTTPException(status_code=422, detail="Selected options are invalid")
+    if question.question_type == "single_choice" and len(payload.selected_option_ids) > 1:
+        raise HTTPException(status_code=422, detail="Only one option can be selected")
+    answer = db.scalar(select(AttemptAnswer).where(
+        AttemptAnswer.attempt_id == attempt.id, AttemptAnswer.test_question_id == item.id))
+    if answer:
+        answer.selected_option_ids = payload.selected_option_ids
+    else:
+        db.add(AttemptAnswer(attempt_id=attempt.id, test_question_id=item.id,
+                             selected_option_ids=payload.selected_option_ids))
+    db.commit()
+    return {"saved": True, "test_question_id": item.id, "selected_option_ids": payload.selected_option_ids}
+
+
+@router.post("/attempts/{attempt_id}/submit")
+def submit_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
+        TestAttempt.user_id == user.id))
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    if attempt.status == "in_progress":
+        test = db.get(Test, attempt.test_id)
+        expired = as_utc(attempt.deadline_at) <= datetime.now(timezone.utc)
+        score_attempt(db, attempt, test, expired=expired)
+        db.commit()
+        db.refresh(attempt)
+    return serialize_attempt(db, attempt, include_questions=False)
+
+
+@router.get("/attempts/{attempt_id}")
+def get_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
+        TestAttempt.user_id == user.id))
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    if attempt.status == "in_progress" and as_utc(attempt.deadline_at) <= datetime.now(timezone.utc):
+        test = db.get(Test, attempt.test_id)
+        score_attempt(db, attempt, test, expired=True)
+        db.commit()
+        db.refresh(attempt)
+    return serialize_attempt(db, attempt)

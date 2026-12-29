@@ -9,6 +9,7 @@ from app.routers.auth import router as auth_router
 from app.routers.catalog import router as catalog_router
 from app.routers.question_bank import router as question_bank_router
 from app.routers.test_management import router as test_management_router
+from app.routers.cbt import router as cbt_router
 
 settings = get_settings()
 
@@ -17,7 +18,7 @@ async def lifespan(_: FastAPI):
     yield
     engine.dispose()
 
-app = FastAPI(title="BOOKESH API", version="0.4.0",
+app = FastAPI(title="BOOKESH API", version="0.5.0",
               docs_url="/docs" if settings.app_env != "production" else None,
               redoc_url=None, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_credentials=True,
@@ -27,6 +28,7 @@ app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(question_bank_router)
 app.include_router(test_management_router)
+app.include_router(cbt_router)
 
 @app.get("/health/live", tags=["health"])
 def live():

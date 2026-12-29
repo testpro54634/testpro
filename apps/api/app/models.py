@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, Uuid
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -154,3 +154,34 @@ class TestQuestion(Base):
     marks: Mapped[int] = mapped_column(Integer, nullable=False)
     negative_marks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     test: Mapped[Test] = relationship(back_populates="items")
+
+
+class TestAttempt(Base):
+    __tablename__ = "test_attempts"
+    __table_args__ = (
+        CheckConstraint("status IN ('in_progress', 'submitted', 'expired')", name="ck_test_attempts_status"),
+        Index("ix_test_attempts_user_test", "user_id", "test_id"),
+    )
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    test_id: Mapped[str] = mapped_column(ForeignKey("tests.id", ondelete="RESTRICT"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_progress")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    score: Mapped[int | None] = mapped_column(Integer)
+    correct_count: Mapped[int | None] = mapped_column(Integer)
+    incorrect_count: Mapped[int | None] = mapped_column(Integer)
+    unanswered_count: Mapped[int | None] = mapped_column(Integer)
+    answers: Mapped[list["AttemptAnswer"]] = relationship(back_populates="attempt", cascade="all, delete-orphan")
+
+
+class AttemptAnswer(Base):
+    __tablename__ = "attempt_answers"
+    __table_args__ = (UniqueConstraint("attempt_id", "test_question_id", name="uq_attempt_answer_item"),)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("test_attempts.id", ondelete="CASCADE"), nullable=False)
+    test_question_id: Mapped[str] = mapped_column(ForeignKey("test_questions.id", ondelete="CASCADE"), nullable=False)
+    selected_option_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    attempt: Mapped[TestAttempt] = relationship(back_populates="answers")
