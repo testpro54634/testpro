@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.dependencies import get_current_user, get_db
-from app.models import AttemptAnswer, Question, Test, TestAttempt, TestQuestion, User
+from app.models import AttemptAnswer, Question, QuestionRevision, Test, TestAttempt, TestQuestion, User
 
 router = APIRouter(tags=["cbt-attempts"])
 
@@ -29,8 +29,12 @@ def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool =
         if not selected:
             unanswered += 1
         else:
-            question = db.get(Question, item.question_id)
-            if question and selected == set(question.correct_option_ids):
+            revision = db.scalar(select(QuestionRevision).where(
+                QuestionRevision.question_id == item.question_id,
+                QuestionRevision.version == item.question_version))
+            question = db.get(Question, item.question_id) if revision is None else None
+            correct_ids = revision.snapshot["correct_option_ids"] if revision else (question.correct_option_ids if question else [])
+            if selected == set(correct_ids):
                 correct += 1
                 total += item.marks
             else:

@@ -185,3 +185,13 @@ class AttemptAnswer(Base):
     selected_option_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     attempt: Mapped[TestAttempt] = relationship(back_populates="answers")
+
+
+class QuestionRevision(Base):
+    __tablename__ = "question_revisions"
+    __table_args__ = (UniqueConstraint("question_id", "version", name="uq_question_revision_version"),)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
