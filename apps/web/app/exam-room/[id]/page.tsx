@@ -1,0 +1,1 @@
+import {notFound} from "next/navigation";import{ExamRoom}from"../../../components/exam-room";import{tests}from"../../../lib/data";export function generateStaticParams(){return tests.map(t=>({id:t.id}))}export default async function Page({params}:{params:Promise<{id:string}>}){const{id}=await params;if(!tests.some(t=>t.id===id))notFound();return <ExamRoom/>}
