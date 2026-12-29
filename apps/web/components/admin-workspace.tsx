@@ -141,6 +141,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
 
   const canCreate = authState === "signed-in" && (section === "tests" || section === "questions");
   const eligibleQuestions = questions.filter(item => item.is_active && (!examId || rows.length >= 0) && item.exam_id === examId);
+  const optionFields: { letter: string; value: string; setValue: (value: string) => void }[] = [\n    { letter: "A", value: optionA, setValue: setOptionA },\n    { letter: "B", value: optionB, setValue: setOptionB },\n    { letter: "C", value: optionC, setValue: setOptionC },\n    { letter: "D", value: optionD, setValue: setOptionD },\n  ];
   return <main className="admin-shell">
     <aside className="admin-sidebar">
       <Link href="/" className="logo"><span className="logo-mark">B</span>BOOKESH</Link>
@@ -161,7 +162,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <h3>New question</h3>
         <div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>setExamId(e.target.value)}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Subject<input required value={subject} onChange={e=>setSubject(e.target.value)} placeholder="General Knowledge"/></label><label>Topic<input required value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Indian Polity"/></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label></div>
         <label>Question (English)<textarea required value={promptEn} onChange={e=>setPromptEn(e.target.value)} rows={2}/></label><label>Question (Hindi, optional)<textarea value={promptHi} onChange={e=>setPromptHi(e.target.value)} rows={2}/></label>
-        <div className="admin-form-grid">{[["A",optionA,setOptionA],["B",optionB,setOptionB],["C",optionC,setOptionC],["D",optionD,setOptionD]].map(([letter,value,setter])=><label key={String(letter)}>Option {letter}<input required value={value as string} onChange={e=>(setter as (v:string)=>void)(e.target.value)}/></label>)}</div>
+        <div className="admin-form-grid">{optionFields.map(field=><label key={field.letter}>Option {field.letter}<input required value={field.value} onChange={e=>field.setValue(e.target.value)}/></label>)}</div>
         <label>Correct answer<select value={correct} onChange={e=>setCorrect(e.target.value)}><option value="a">Option A</option><option value="b">Option B</option><option value="c">Option C</option><option value="d">Option D</option></select></label>
         <button className="btn btn-primary" disabled={busyId==="create" || !examId}>{busyId==="create"?"Saving…":"Save question"}</button>
       </form>}
