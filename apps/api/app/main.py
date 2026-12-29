@@ -1,15 +1,24 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from app.config import get_settings
+from app.database import engine
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    app_env: str = "development"
-    web_origin: str = "http://localhost:3000"
+settings = get_settings()
 
-settings = Settings()
-app = FastAPI(title="BOOKESH API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None, redoc_url=None)
-app.add_middleware(CORSMiddleware, allow_origins=[settings.web_origin], allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization", "X-Request-ID"])
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    engine.dispose()
+
+app = FastAPI(title="BOOKESH API", version="0.2.0",
+              docs_url="/docs" if settings.app_env != "production" else None,
+              redoc_url=None, lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
+                   allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                   allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"])
 
 @app.get("/health/live", tags=["health"])
 def live():
@@ -17,4 +26,9 @@ def live():
 
 @app.get("/health/ready", tags=["health"])
 def ready():
-    return {"status": "ready", "database": "not_checked"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Database is not ready")
+    return {"status": "ready", "database": "ok"}
