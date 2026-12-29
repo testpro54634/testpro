@@ -4,11 +4,11 @@ A modular online examination platform. This repository contains the student-faci
 
 ## Current status
 
-The frontend includes a public landing page, exam catalogue and details, demo login/registration screens, student dashboard preview, CBT interface preview, and admin workspace previews for tests, questions, students, payments and reports.
+The frontend includes a responsive public landing page, searchable/filterable exam catalogue, exam details, demo login/registration screens, student dashboard preview, bilingual CBT interface preview, and admin workspace previews for tests, questions, students, payments and reports. Navigation, focus states, keyboard skip link and responsive layouts are included.
 
-The API foundation includes PostgreSQL connectivity, SQLAlchemy identity/session/audit models, an Alembic initial migration, environment validation, password hashing utilities and API CI tests.
+The API foundation includes PostgreSQL connectivity, SQLAlchemy identity/session/audit and one-time-token models, Alembic migrations, environment validation, Argon2 password hashing, opaque token utilities and API CI tests.
 
-**Important:** frontend forms, sample records, demo timer and CBT answers are not connected to a production backend. Registration/login endpoints, email delivery and verification, session lifecycle, admin MFA/RBAC, question/test APIs, server-authoritative CBT timing and scoring, payment verification, operational hardening and deployment remain to be implemented and verified. Do not use this repository as a live exam service yet.
+**Important:** frontend forms, sample records, demo timer and CBT answers are not connected to a production backend. Registration/login endpoints, email delivery and verification flows, session lifecycle, admin MFA/RBAC, question/test APIs, server-authoritative CBT timing and scoring, payment verification, operational hardening and deployment remain to be implemented and verified. Do not use this repository as a live exam service yet.
 
 ## Structure
 
