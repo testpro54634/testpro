@@ -1,3 +1,11 @@
 import type { NextConfig } from "next";
-const config: NextConfig = { poweredByHeader: false, reactStrictMode: true };
-export default config;
+
+const nextConfig: NextConfig = {
+  output: "export",
+  trailingSlash: true,
+  basePath: "/testpro",
+  poweredByHeader: false,
+  reactStrictMode: true,
+};
+
+export default nextConfig;
