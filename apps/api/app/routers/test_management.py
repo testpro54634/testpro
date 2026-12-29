@@ -1,0 +1,67 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.dependencies import get_db, require_admin
+from app.models import AuditLog, Exam, Question, Test, TestQuestion, User
+from app.schemas import TestCreateInput
+
+router = APIRouter(prefix="/admin/tests", tags=["admin-test-management"])
+
+def serialize_test(test: Test) -> dict:
+    return {"id": test.id, "exam_id": test.exam_id, "title": test.title,
+            "description": test.description, "status": test.status,
+            "duration_minutes": test.duration_minutes, "total_marks": test.total_marks,
+            "negative_marking": test.negative_marking, "is_paid": test.is_paid,
+            "price_paise": test.price_paise, "attempt_limit": test.attempt_limit,
+            "question_count": len(test.items), "available_from": test.available_from,
+            "available_until": test.available_until}
+
+@router.get("")
+def list_tests(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return [serialize_test(test) for test in db.scalars(select(Test).order_by(Test.created_at.desc())).all()]
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_test(payload: TestCreateInput, db: Session = Depends(get_db),
+                actor: User = Depends(require_admin)):
+    exam = db.get(Exam, payload.exam_id)
+    if not exam or not exam.is_active:
+        raise HTTPException(status_code=404, detail="Active exam not found")
+    ids = [item.question_id for item in payload.questions]
+    found = db.scalars(select(Question).where(Question.id.in_(ids), Question.exam_id == exam.id,
+                                               Question.is_active.is_(True))).all()
+    by_id = {question.id: question for question in found}
+    if len(by_id) != len(ids):
+        raise HTTPException(status_code=422, detail="Every test question must be active and belong to the selected exam")
+    test_data = payload.model_dump(exclude={"questions"})
+    test = Test(**test_data, status="draft")
+    db.add(test)
+    db.flush()
+    for item in payload.questions:
+        question = by_id[item.question_id]
+        db.add(TestQuestion(test_id=test.id, question_id=question.id,
+                            question_version=question.version, position=item.position,
+                            marks=item.marks, negative_marks=item.negative_marks))
+    db.add(AuditLog(actor_user_id=actor.id, action="test.created", resource_type="test",
+                    resource_id=test.id))
+    db.commit()
+    db.refresh(test)
+    return serialize_test(test)
+
+@router.post("/{test_id}/publish")
+def publish_test(test_id: str, db: Session = Depends(get_db),
+                 actor: User = Depends(require_admin)):
+    test = db.get(Test, test_id)
+    if not test:
+        raise HTTPException(status_code=404, detail="Test not found")
+    if test.status == "published":
+        return serialize_test(test)
+    if not test.items:
+        raise HTTPException(status_code=409, detail="A test must contain questions before publishing")
+    if test.is_paid and test.price_paise <= 0:
+        raise HTTPException(status_code=409, detail="Paid test price is not configured")
+    test.status = "published"
+    db.add(AuditLog(actor_user_id=actor.id, action="test.published", resource_type="test",
+                    resource_id=test.id))
+    db.commit()
+    db.refresh(test)
+    return serialize_test(test)
