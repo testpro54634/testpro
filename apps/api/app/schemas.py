@@ -64,3 +64,41 @@ class QuestionCreateInput(BaseModel):
         if self.question_type == "single_choice" and len(self.correct_option_ids) != 1:
             raise ValueError("Single-choice questions must have exactly one correct option")
         return self
+
+
+from datetime import datetime
+from pydantic import Field, model_validator
+
+class TestQuestionInput(BaseModel):
+    question_id: str
+    position: int = Field(ge=1)
+    marks: int = Field(ge=0)
+    negative_marks: int = Field(default=0, ge=0)
+
+class TestCreateInput(BaseModel):
+    exam_id: str
+    title: str = Field(min_length=3, max_length=180)
+    description: str | None = Field(default=None, max_length=5000)
+    duration_minutes: int = Field(gt=0, le=600)
+    total_marks: int = Field(ge=0)
+    negative_marking: int = Field(default=0, ge=0)
+    is_paid: bool = False
+    price_paise: int = Field(default=0, ge=0)
+    attempt_limit: int | None = Field(default=None, ge=1)
+    available_from: datetime | None = None
+    available_until: datetime | None = None
+    questions: list[TestQuestionInput] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_schedule_and_items(self):
+        if self.is_paid and self.price_paise <= 0:
+            raise ValueError("Paid tests must have a positive price")
+        if not self.is_paid and self.price_paise != 0:
+            raise ValueError("Free tests cannot have a price")
+        if self.available_from and self.available_until and self.available_until <= self.available_from:
+            raise ValueError("Test end must be after its start")
+        if len({item.question_id for item in self.questions}) != len(self.questions):
+            raise ValueError("A question can only appear once in a test")
+        if len({item.position for item in self.questions}) != len(self.questions):
+            raise ValueError("Question positions must be unique")
+        return self
