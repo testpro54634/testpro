@@ -1,0 +1,3 @@
+"use client";
+import Link from "next/link";import{useState}from"react";
+export function Header(){const[open,setOpen]=useState(false);return <header className="site-header"><div className="container nav-wrap"><Link href="/" className="logo"><span className="logo-mark">B</span>BOOKESH</Link><button className="menu-toggle" onClick={()=>setOpen(!open)} aria-label="Toggle menu">☰</button><nav className={open?"nav-links open":"nav-links"}><Link href="/exams">Explore Exams</Link><a href="/#features">Why BOOKESH</a><a href="/#how-it-works">How it works</a><Link href="/login">Log in</Link><Link href="/register" className="btn btn-primary btn-small">Get Started</Link></nav></div></header>}
