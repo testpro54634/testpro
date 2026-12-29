@@ -1,28 +1,44 @@
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+
 from app.config import get_settings
 from app.database import engine
+from app.routers.catalog import router as catalog_router
 
 settings = get_settings()
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
     engine.dispose()
 
-app = FastAPI(title="BOOKESH API", version="0.2.0",
-              docs_url="/docs" if settings.app_env != "production" else None,
-              redoc_url=None, lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
-                   allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                   allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"])
+
+app = FastAPI(
+    title="BOOKESH API",
+    version="0.3.0",
+    docs_url="/docs" if settings.app_env != "production" else None,
+    redoc_url=None,
+    lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"],
+)
+app.include_router(catalog_router)
+
 
 @app.get("/health/live", tags=["health"])
 def live():
     return {"status": "ok"}
+
 
 @app.get("/health/ready", tags=["health"])
 def ready():
