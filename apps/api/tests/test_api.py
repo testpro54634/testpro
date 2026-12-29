@@ -73,3 +73,52 @@ def test_catalog_returns_active_exams_and_published_tests_only():
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
+
+
+from pydantic import ValidationError
+import pytest
+
+from app.schemas import QuestionCreateInput
+
+
+def valid_question_payload():
+    return {
+        "exam_id": "00000000-0000-0000-0000-000000000001",
+        "prompt": {"en": "What is 2 + 2?", "hi": "2 + 2 कितना है?"},
+        "options": [
+            {"id": "a", "en": "3", "hi": "३"},
+            {"id": "b", "en": "4", "hi": "४"},
+        ],
+        "correct_option_ids": ["b"],
+        "subject": "Mathematics",
+        "topic": "Arithmetic",
+    }
+
+
+def test_question_input_accepts_valid_bilingual_single_choice():
+    question = QuestionCreateInput.model_validate(valid_question_payload())
+    assert question.question_type == "single_choice"
+    assert question.correct_option_ids == ["b"]
+
+
+@pytest.mark.parametrize("correct_ids", [["a", "b"], ["missing"], []])
+def test_question_input_rejects_invalid_single_choice_answers(correct_ids):
+    payload = valid_question_payload()
+    payload["correct_option_ids"] = correct_ids
+    with pytest.raises(ValidationError):
+        QuestionCreateInput.model_validate(payload)
+
+
+def test_question_input_rejects_duplicate_option_ids():
+    payload = valid_question_payload()
+    payload["options"][1]["id"] = "a"
+    with pytest.raises(ValidationError):
+        QuestionCreateInput.model_validate(payload)
+
+
+def test_question_input_accepts_multiple_choice_with_multiple_answers():
+    payload = valid_question_payload()
+    payload["question_type"] = "multiple_choice"
+    payload["correct_option_ids"] = ["a", "b"]
+    question = QuestionCreateInput.model_validate(payload)
+    assert len(question.correct_option_ids) == 2
