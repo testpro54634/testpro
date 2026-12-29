@@ -7,7 +7,7 @@ type Section = "tests" | "questions" | "students" | "payments" | "reports";
 type Profile = { id: string; email: string; full_name: string; role: string };
 type Exam = { id: string; title: string; category: string };
 type TestRow = { id: string; title: string; exam_id: string; status: string; question_count: number; duration_minutes: number; total_marks: number; is_paid: boolean };
-type QuestionRow = { id: string; prompt: Record<string, string>; subject: string; topic: string; language: string; difficulty: string; version: number; is_active: boolean; options?: {id:string;en?:string;hi?:string}[]; correct_option_ids?: string[]; question_type?: string; explanation?: Record<string,string> };
+type QuestionRow = { id: string; exam_id: string; prompt: Record<string, string>; subject: string; topic: string; language: string; difficulty: string; version: number; is_active: boolean; options?: {id:string;en?:string;hi?:string}[]; correct_option_ids?: string[]; question_type?: string; explanation?: Record<string,string> };
 type Row = Record<string, string>;
 
 const API = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
@@ -161,7 +161,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <h3>New question</h3>
         <div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>setExamId(e.target.value)}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Subject<input required value={subject} onChange={e=>setSubject(e.target.value)} placeholder="General Knowledge"/></label><label>Topic<input required value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Indian Polity"/></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label></div>
         <label>Question (English)<textarea required value={promptEn} onChange={e=>setPromptEn(e.target.value)} rows={2}/></label><label>Question (Hindi, optional)<textarea value={promptHi} onChange={e=>setPromptHi(e.target.value)} rows={2}/></label>
-        <div className="admin-form-grid">{[["A",optionA,setOptionA],["B",optionB,setOptionB],["C",optionC,setOptionC],["D",optionD,setOptionD]].map(([letter,value,setter])=><label key={String(letter)}>Option {letter}<input required={letter==="A"||letter==="B"} value={value as string} onChange={e=>(setter as (v:string)=>void)(e.target.value)}/></label>)}</div>
+        <div className="admin-form-grid">{[["A",optionA,setOptionA],["B",optionB,setOptionB],["C",optionC,setOptionC],["D",optionD,setOptionD]].map(([letter,value,setter])=><label key={String(letter)}>Option {letter}<input required value={value as string} onChange={e=>(setter as (v:string)=>void)(e.target.value)}/></label>)}</div>
         <label>Correct answer<select value={correct} onChange={e=>setCorrect(e.target.value)}><option value="a">Option A</option><option value="b">Option B</option><option value="c">Option C</option><option value="d">Option D</option></select></label>
         <button className="btn btn-primary" disabled={busyId==="create" || !examId}>{busyId==="create"?"Saving…":"Save question"}</button>
       </form>}
