@@ -141,7 +141,12 @@ export function AdminWorkspace({ section }: { section: Section }) {
 
   const canCreate = authState === "signed-in" && (section === "tests" || section === "questions");
   const eligibleQuestions = questions.filter(item => item.is_active && (!examId || rows.length >= 0) && item.exam_id === examId);
-  const optionFields: { letter: string; value: string; setValue: (value: string) => void }[] = [\n    { letter: "A", value: optionA, setValue: setOptionA },\n    { letter: "B", value: optionB, setValue: setOptionB },\n    { letter: "C", value: optionC, setValue: setOptionC },\n    { letter: "D", value: optionD, setValue: setOptionD },\n  ];
+  const optionFields: { letter: string; value: string; setValue: (value: string) => void }[] = [
+    { letter: "A", value: optionA, setValue: setOptionA },
+    { letter: "B", value: optionB, setValue: setOptionB },
+    { letter: "C", value: optionC, setValue: setOptionC },
+    { letter: "D", value: optionD, setValue: setOptionD },
+  ];
   return <main className="admin-shell">
     <aside className="admin-sidebar">
       <Link href="/" className="logo"><span className="logo-mark">B</span>BOOKESH</Link>
