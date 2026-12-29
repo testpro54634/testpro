@@ -84,6 +84,7 @@ class Exam(Base):
 
 
 class Test(Base):
+    __test__ = False
     __tablename__ = "tests"
     __table_args__ = (
         CheckConstraint("status IN ('draft', 'scheduled', 'published', 'archived')", name="ck_tests_status"),
@@ -137,6 +138,7 @@ class Question(Base):
 
 
 class TestQuestion(Base):
+    __test__ = False
     __tablename__ = "test_questions"
     __table_args__ = (
         CheckConstraint("position > 0", name="ck_test_questions_position_positive"),
