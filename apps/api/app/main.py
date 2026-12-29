@@ -8,6 +8,7 @@ from app.database import engine
 from app.routers.auth import router as auth_router
 from app.routers.catalog import router as catalog_router
 from app.routers.question_bank import router as question_bank_router
+from app.routers.test_management import router as test_management_router
 
 settings = get_settings()
 
@@ -25,6 +26,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow
 app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(question_bank_router)
+app.include_router(test_management_router)
 
 @app.get("/health/live", tags=["health"])
 def live():
