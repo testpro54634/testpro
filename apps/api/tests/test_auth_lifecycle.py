@@ -24,7 +24,7 @@ def test_registration_verification_and_login(monkeypatch):
     from app.routers import auth
     client,Session,engine=client_db()
     sent={}
-    monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(smtp_host="mail.example",smtp_from="noreply@example.com",web_origin="https://exam.example"))
+    monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(smtp_host="mail.example",smtp_from="noreply@example.com",web_origin="https://exam.example",app_env="development"))
     monkeypatch.setattr(auth,"send_account_email",lambda to,subject,body:sent.update({"to":to,"body":body}))
     try:
         response=client.post("/auth/register",json={"email":"new@example.com","full_name":"New Student","password":"a long secure password 123"})
