@@ -57,3 +57,10 @@ jobs:
         env:
           DATABASE_URL: sqlite+pysqlite:///./migration-check.db
         run: python -m alembic upgrade head
+      - name: Verify PostgreSQL migration upgrade and rollback
+        env:
+          DATABASE_URL: postgresql+psycopg://bookesh:bookesh_test@localhost:5432/bookesh_test
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade -1
+          python -m alembic upgrade head
