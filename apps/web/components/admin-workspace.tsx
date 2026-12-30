@@ -182,9 +182,38 @@ export function AdminWorkspace({ section }: { section: Section }) {
     finally { setBusyId(""); }
   }
 
+  function beginTestEdit(id: string) {
+    const test = tests.find(item => item.id === id);
+    if (!test) return;
+    setEditingTestId(id);
+    setResultReleaseMode(test.result_release_mode || "immediate");
+    setResultReleaseAt(test.result_release_at ? new Date(test.result_release_at).toISOString().slice(0, 16) : "");
+    setAnswerKeyVisible(test.answer_key_visible ?? true);
+    setExplanationsVisible(test.explanations_visible ?? true);
+    setShowForm(true);
+    setMessage("");
+  }
+
   async function createTest(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusyId("create"); setMessage("");
     try {
+      if (editingTestId) {
+        const response = await fetch(API + "/admin/tests/" + editingTestId + "/result-settings", {
+          method: "PATCH", credentials: "include", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            result_release_mode: resultReleaseMode,
+            result_release_at: resultReleaseMode === "scheduled" && resultReleaseAt ? new Date(resultReleaseAt).toISOString() : null,
+            answer_key_visible: answerKeyVisible,
+            explanations_visible: explanationsVisible
+          })
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || "Result settings could not be saved.");
+        setMessage("Result-release settings updated.");
+        setEditingTestId(""); setShowForm(false);
+        await load();
+        return;
+      }
       if (!selectedIds.length) throw new Error("Select at least one question.");
       const response = await fetch(API + "/admin/tests", { method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
         exam_id:examId, title, duration_minutes:Number(duration), total_marks:Number(totalMarks),
