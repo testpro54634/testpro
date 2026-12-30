@@ -67,21 +67,22 @@ class QuestionCreateInput(BaseModel):
 
 
 from datetime import datetime
+from decimal import Decimal
 from pydantic import Field, model_validator
 
 class TestQuestionInput(BaseModel):
     question_id: str
     position: int = Field(ge=1)
-    marks: int = Field(ge=0)
-    negative_marks: int = Field(default=0, ge=0)
+    marks: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    negative_marks: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=10, decimal_places=2)
 
 class TestCreateInput(BaseModel):
     exam_id: str
     title: str = Field(min_length=3, max_length=180)
     description: str | None = Field(default=None, max_length=5000)
     duration_minutes: int = Field(gt=0, le=600)
-    total_marks: int = Field(ge=0)
-    negative_marking: int = Field(default=0, ge=0)
+    total_marks: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    negative_marking: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=10, decimal_places=2)
     is_paid: bool = False
     price_paise: int = Field(default=0, ge=0)
     attempt_limit: int | None = Field(default=None, ge=1)

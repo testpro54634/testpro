@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -23,7 +24,8 @@ def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool =
     items = db.scalars(select(TestQuestion).where(TestQuestion.test_id == test.id)).all()
     answers = {a.test_question_id: a for a in db.scalars(
         select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
-    correct = incorrect = unanswered = total = 0
+    correct = incorrect = unanswered = 0
+    total = Decimal("0.00")
     for item in items:
         answer = answers.get(item.id)
         selected = set(answer.selected_option_ids if answer else [])
@@ -37,10 +39,10 @@ def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool =
             correct_ids = revision.snapshot["correct_option_ids"] if revision else (question.correct_option_ids if question else [])
             if selected == set(correct_ids):
                 correct += 1
-                total += item.marks
+                total += Decimal(item.marks)
             else:
                 incorrect += 1
-                total -= item.negative_marks
+                total -= Decimal(item.negative_marks)
     attempt.score = total
     attempt.correct_count = correct
     attempt.incorrect_count = incorrect
@@ -140,10 +142,12 @@ def save_answer(attempt_id: str, test_question_id: str, payload: AnswerInput,
     if not item:
         raise HTTPException(status_code=404, detail="Question is not part of this test")
     question = db.get(Question, item.question_id)
-    allowed = {option["id"] for option in question.options}
+    revision = db.scalar(select(QuestionRevision).where(QuestionRevision.question_id == item.question_id, QuestionRevision.version == item.question_version))
+    snapshot = revision.snapshot if revision else {"options": question.options, "question_type": question.question_type}
+    allowed = {option["id"] for option in snapshot["options"]}
     if len(set(payload.selected_option_ids)) != len(payload.selected_option_ids) or not set(payload.selected_option_ids).issubset(allowed):
         raise HTTPException(status_code=422, detail="Selected options are invalid")
-    if question.question_type == "single_choice" and len(payload.selected_option_ids) > 1:
+    if snapshot.get("question_type", question.question_type) == "single_choice" and len(payload.selected_option_ids) > 1:
         raise HTTPException(status_code=422, detail="Only one option can be selected")
     answer = db.scalar(select(AttemptAnswer).where(
         AttemptAnswer.attempt_id == attempt.id, AttemptAnswer.test_question_id == item.id))

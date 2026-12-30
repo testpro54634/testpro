@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, Uuid, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -100,8 +101,8 @@ class Test(Base):
     description: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
-    total_marks: Mapped[int] = mapped_column(Integer, nullable=False)
-    negative_marking: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    negative_marking: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0)
     is_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     price_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     attempt_limit: Mapped[int | None] = mapped_column(Integer)
@@ -151,8 +152,8 @@ class TestQuestion(Base):
     question_id: Mapped[str] = mapped_column(ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False)
     question_version: Mapped[int] = mapped_column(Integer, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
-    marks: Mapped[int] = mapped_column(Integer, nullable=False)
-    negative_marks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0)
     test: Mapped[Test] = relationship(back_populates="items")
 
 
@@ -169,7 +170,7 @@ class TestAttempt(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    score: Mapped[int | None] = mapped_column(Integer)
+    score: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     correct_count: Mapped[int | None] = mapped_column(Integer)
     incorrect_count: Mapped[int | None] = mapped_column(Integer)
     unanswered_count: Mapped[int | None] = mapped_column(Integer)

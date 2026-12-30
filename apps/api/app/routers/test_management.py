@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.dependencies import get_db, require_admin
-from app.models import AuditLog, Exam, Question, Test, TestQuestion, User
+from app.models import AuditLog, Exam, Question, QuestionRevision, Test, TestQuestion, User
 from app.schemas import TestCreateInput
 
 router = APIRouter(prefix="/admin/tests", tags=["admin-test-management"])
