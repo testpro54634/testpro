@@ -1,1 +1,0 @@
-import {Shell} from "../../../components/shell";import {ResultReview} from "../../../components/result-review";export const metadata={title:"Test Result Review"};export default async function Page({params}:{params:Promise<{id:string}>}){const {id}=await params;return <Shell><ResultReview attemptId={id}/></Shell>}
