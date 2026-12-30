@@ -190,7 +190,8 @@ export function AdminWorkspace({ section }: { section: Section }) {
     if (!test) return;
     setEditingTestId(id);
     setResultReleaseMode(test.result_release_mode || "immediate");
-    setResultReleaseAt(test.result_release_at ? new Date(test.result_release_at).toISOString().slice(0, 16) : "");
+    const releaseDate = test.result_release_at ? new Date(test.result_release_at) : null;
+    setResultReleaseAt(releaseDate ? new Date(releaseDate.getTime() - releaseDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
     setAnswerKeyVisible(test.answer_key_visible ?? true);
     setExplanationsVisible(test.explanations_visible ?? true);
     setShowForm(true);
@@ -258,7 +259,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         : <div className="admin-live-indicator">{authState === "checking" ? "Checking admin session…" : "Signed in · " + profile?.role}</div>}
       <p className="admin-description">{config.description}</p>
       {message && <div className="admin-notice" role="status">{message}</div>}
-      <div className="admin-section-head"><div><small>WORKSPACE</small><h2>{config.title}</h2></div>{canCreate && <button className="btn btn-primary btn-small" onClick={()=>setShowForm(value=>!value)}>{showForm ? "Close form" : section==="questions" ? "+ Add question" : "+ Create test"}</button>}</div>
+      <div className="admin-section-head"><div><small>WORKSPACE</small><h2>{config.title}</h2></div>{canCreate && <button className="btn btn-primary btn-small" onClick={()=>{setShowForm(value=>{if(value)setEditingTestId("");return !value;});}}>{showForm ? "Close form" : section==="questions" ? "+ Add question" : "+ Create test"}</button>}</div>
       {showForm && section==="questions" && <form className="admin-create-form" onSubmit={createQuestion}>
         <h3>{editingQuestionId ? "Edit question" : "New question"}</h3>
         <div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>setExamId(e.target.value)}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Subject<input required value={subject} onChange={e=>setSubject(e.target.value)} placeholder="General Knowledge"/></label><label>Topic<input required value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Indian Polity"/></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label></div>
