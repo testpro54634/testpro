@@ -43,6 +43,30 @@ def test_admin_can_create_and_publish_a_test_with_versioned_question_links():
         published = client.post(f"/admin/tests/{created.json()['id']}/publish")
         assert published.status_code == 200
         assert published.json()["status"] == "published"
+        test_id = created.json()["id"]
+        invalid_schedule = client.patch(f"/admin/tests/{test_id}/result-settings", json={
+            "result_release_mode": "scheduled", "result_release_at": None,
+            "answer_key_visible": True, "explanations_visible": True
+        })
+        assert invalid_schedule.status_code == 422
+        from datetime import timedelta
+        scheduled_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        scheduled = client.patch(f"/admin/tests/{test_id}/result-settings", json={
+            "result_release_mode": "scheduled", "result_release_at": scheduled_at,
+            "answer_key_visible": False, "explanations_visible": False
+        })
+        assert scheduled.status_code == 200
+        assert scheduled.json()["result_release_mode"] == "scheduled"
+        assert scheduled.json()["answer_key_visible"] is False
+        assert scheduled.json()["explanations_visible"] is False
+        assert client.post(f"/admin/tests/{test_id}/publish-results").status_code == 409
+        manual = client.patch(f"/admin/tests/{test_id}/result-settings", json={
+            "result_release_mode": "manual", "result_release_at": None,
+            "answer_key_visible": True, "explanations_visible": False
+        })
+        assert manual.status_code == 200
+        assert manual.json()["result_release_mode"] == "manual"
+        assert client.post(f"/admin/tests/{test_id}/publish-results").json()["published"] is True
         from app.models import QuestionRevision
         with Session() as db:
             revision = db.scalar(select(QuestionRevision).where(
