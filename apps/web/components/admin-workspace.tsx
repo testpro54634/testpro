@@ -24,7 +24,9 @@ export function AdminWorkspace({ section }: { section: Section }) {
   const config = configs[section];
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authState, setAuthState] = useState<"checking" | "signed-in" | "signed-out" | "unavailable">("checking");
-  const [rows, setRows] = useState<Row[]>([]);\n  const [tests, setTests] = useState<TestRow[]>([]);\n  const [editingTestId, setEditingTestId] = useState("");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [tests, setTests] = useState<TestRow[]>([]);
+  const [editingTestId, setEditingTestId] = useState("");
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [search, setSearch] = useState("");
