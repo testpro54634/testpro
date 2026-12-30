@@ -1,0 +1,1 @@
+import {Shell} from "../../components/shell";import {LiveExamRoom} from "../../components/live-exam-room";export const metadata={title:"Live Computer-Based Test"};export default function Page(){return <Shell><LiveExamRoom/></Shell>}
