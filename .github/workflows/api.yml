@@ -37,3 +37,7 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run API tests
         run: python -m pytest -q
+      - name: Verify database migrations on SQLite
+        env:
+          DATABASE_URL: sqlite+pysqlite:///./migration-check.db
+        run: python -m alembic upgrade head
