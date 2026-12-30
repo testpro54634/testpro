@@ -33,6 +33,8 @@ export function AdminWorkspace({ section }: { section: Section }) {
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [editingQuestionId, setEditingQuestionId] = useState("");
+  const [revisionHistory, setRevisionHistory] = useState<{version:number;created_at:string}[]>([]);
   const [examId, setExamId] = useState("");
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState("60");
@@ -128,17 +130,40 @@ export function AdminWorkspace({ section }: { section: Section }) {
     event.preventDefault(); setBusyId("create"); setMessage("");
     try {
       const options = [{id:"a",en:optionA},{id:"b",en:optionB},{id:"c",en:optionC},{id:"d",en:optionD}].filter(item => item.en.trim());
-      const response = await fetch(API + "/admin/questions", { method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
+      const response = await fetch(API + (editingQuestionId ? "/admin/questions/" + editingQuestionId : "/admin/questions"), { method:editingQuestionId ? "PUT" : "POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
         exam_id:examId, question_type:"single_choice", language:promptHi.trim() ? "bilingual" : "en",
         prompt:{en:promptEn,...(promptHi.trim()?{hi:promptHi}:{})}, options, correct_option_ids:[correct],
         subject, topic, difficulty
       })});
       const body = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(body.detail || "Question could not be created.");
-      setMessage("Question saved to the question bank."); setShowForm(false);
-      setPromptEn("");setPromptHi("");setSubject("");setTopic("");setOptionA("");setOptionB("");setOptionC("");setOptionD("");
+      setMessage(editingQuestionId ? "Question updated. A new immutable revision was saved." : "Question saved to the question bank."); setShowForm(false); setEditingQuestionId("");
+      setPromptEn("");setPromptHi("");setSubject("");setTopic("");setOptionA("");setOptionB("");setOptionC("");setOptionD("");setRevisionHistory([]);
       await load();
     } catch(error) { setMessage(error instanceof Error ? error.message : "Question creation failed."); }
+    finally { setBusyId(""); }
+  }
+
+  function beginQuestionEdit(question: QuestionRow) {
+    setEditingQuestionId(question.id); setPromptEn(question.prompt?.en || ""); setPromptHi(question.prompt?.hi || "");
+    setSubject(question.subject); setTopic(question.topic); setDifficulty(question.difficulty);
+    const options = question.options || [];
+    setOptionA(options.find(item=>item.id==="a")?.en || options[0]?.en || "");
+    setOptionB(options.find(item=>item.id==="b")?.en || options[1]?.en || "");
+    setOptionC(options.find(item=>item.id==="c")?.en || options[2]?.en || "");
+    setOptionD(options.find(item=>item.id==="d")?.en || options[3]?.en || "");
+    setCorrect(question.correct_option_ids?.[0] || "a"); setShowForm(true); setMessage("");
+  }
+
+  async function viewRevisions(id: string) {
+    setBusyId(id); setMessage("");
+    try {
+      const response = await fetch(API + "/admin/questions/" + id + "/revisions", {credentials:"include",cache:"no-store"});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Revision history could not be loaded.");
+      setRevisionHistory(data.map((item:{version:number;created_at:string})=>item));
+      setMessage("Revision history for question " + id.slice(0,8) + " is shown below.");
+    } catch(error) { setMessage(error instanceof Error ? error.message : "Could not load revisions."); }
     finally { setBusyId(""); }
   }
 
@@ -190,11 +215,11 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <label>Question (English)<textarea required value={promptEn} onChange={e=>setPromptEn(e.target.value)} rows={2}/></label><label>Question (Hindi, optional)<textarea value={promptHi} onChange={e=>setPromptHi(e.target.value)} rows={2}/></label>
         <div className="admin-form-grid">{optionFields.map(field=><label key={field.letter}>Option {field.letter}<input required value={field.value} onChange={e=>field.setValue(e.target.value)}/></label>)}</div>
         <label>Correct answer<select value={correct} onChange={e=>setCorrect(e.target.value)}><option value="a">Option A</option><option value="b">Option B</option><option value="c">Option C</option><option value="d">Option D</option></select></label>
-        <button className="btn btn-primary" disabled={busyId==="create" || !examId}>{busyId==="create"?"Saving…":"Save question"}</button>
+        <button className="btn btn-primary" disabled={busyId==="create" || !examId}>{busyId==="create"?"Saving…":editingQuestionId ? "Save revision" : "Save question"}</button>
       </form>}
       {showForm && section==="tests" && <form className="admin-create-form" onSubmit={createTest}>
         <h3>Create test draft</h3><div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>{setExamId(e.target.value);setSelectedIds([]);}}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Test title<input required minLength={3} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>Duration (minutes)<input required type="number" min="1" max="600" value={duration} onChange={e=>setDuration(e.target.value)}/></label><label>Total marks<input required type="number" min="0" value={totalMarks} onChange={e=>setTotalMarks(e.target.value)}/></label></div>
-        <div className="admin-form-grid"><label>Negative marks per incorrect answer<input type="number" min="0" step="0.25" value={negativeMarks} onChange={e=>setNegativeMarks(e.target.value)}/></label><label>Attempt limit (blank = unlimited)<input type="number" min="1" value={attemptLimit} onChange={e=>setAttemptLimit(e.target.value)}/></label><label>Available from (optional)<input type="datetime-local" value={availableFrom} onChange={e=>setAvailableFrom(e.target.value)}/></label><label>Available until (optional)<input type="datetime-local" value={availableUntil} onChange={e=>setAvailableUntil(e.target.value)}/></label></div><p className="admin-form-hint">Choose active questions. Marks are currently distributed equally; negative marks, attempt limit and availability window are stored in the test settings.</p>
+        <div className="admin-form-grid"><label>Negative marks per incorrect answer<input type="number" min="0" step="1" value={negativeMarks} onChange={e=>setNegativeMarks(e.target.value)}/></label><label>Attempt limit (blank = unlimited)<input type="number" min="1" value={attemptLimit} onChange={e=>setAttemptLimit(e.target.value)}/></label><label>Available from (optional)<input type="datetime-local" value={availableFrom} onChange={e=>setAvailableFrom(e.target.value)}/></label><label>Available until (optional)<input type="datetime-local" value={availableUntil} onChange={e=>setAvailableUntil(e.target.value)}/></label></div><p className="admin-form-hint">Choose active questions. Marks are currently distributed equally; negative marks, attempt limit and availability window are stored in the test settings.</p>
         <div className="admin-question-picker"><strong>Questions ({selectedIds.length} selected)</strong>{eligibleQuestions.length===0?<p>No active questions found for this exam. Add questions first.</p>:eligibleQuestions.map(question=><label key={question.id}><input type="checkbox" checked={selectedIds.includes(question.id)} onChange={e=>setSelectedIds(ids=>e.target.checked?[...ids,question.id]:ids.filter(id=>id!==question.id))}/><span>{question.prompt.en||question.prompt.hi||question.id} <small>{question.subject} · {question.topic}</small></span></label>)}</div>
         <button className="btn btn-primary" disabled={busyId==="create" || !examId || !selectedIds.length}>{busyId==="create"?"Creating…":"Create draft"}</button>
       </form>}
@@ -204,7 +229,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <span className="admin-result-count">{loading ? "Loading…" : filtered.length + " of " + rows.length + " records"}</span>
       </div>
       <div className="admin-table-wrap"><table className="admin-table"><thead><tr>{config.columns.map(column => <th key={column}>{column}</th>)}<th>ACTION</th></tr></thead><tbody>
-        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : section === "questions" ? [row.name,row.subject,row.topic,row.language,row.version,row.status] : section === "students" ? [row.name,row.email,row.joined,row.status] : [row.name,row.questions,row.status]).map((value,index)=><td key={index}>{(section === "tests" && index === 4) || (section === "questions" && index === 5) || (section === "students" && index === 3) ? <span className={"admin-status " + (["published","Active","Verified","Registered"].includes(value) ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish"}</button> : <span className="muted-action">{section === "questions" ? row.version : "—"}</span>}</td></tr>)}
+        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : section === "questions" ? [row.name,row.subject,row.topic,row.language,row.version,row.status] : section === "students" ? [row.name,row.email,row.joined,row.status] : [row.name,row.questions,row.status]).map((value,index)=><td key={index}>{(section === "tests" && index === 4) || (section === "questions" && index === 5) || (section === "students" && index === 3) ? <span className={"admin-status " + (["published","Active","Verified","Registered"].includes(value) ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish"}</button> : section === "questions" && authState === "signed-in" ? <span className="admin-row-actions"><button className="admin-action-button" onClick={()=>{const item=questions.find(question=>question.id===row.id);if(item)beginQuestionEdit(item);}}>Edit</button><button className="admin-action-button" disabled={busyId===row.id} onClick={()=>void viewRevisions(row.id)}>Revisions</button></span> : <span className="muted-action">—</span>}</td></tr>)}
       </tbody></table>
       {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" || section === "students" || section === "reports" ? "Data is loaded from the authenticated BOOKESH API." : "Payment management is intentionally not included in this development phase."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
       </div>
