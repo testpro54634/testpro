@@ -74,9 +74,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
+          psql --command="create table recovery_probe (id integer primary key, value text not null)"
+          psql --command="insert into recovery_probe (id, value) values (1, 'backup-recovery-ok')"
           pg_dump --format=custom --no-owner --no-acl --file=bookesh-ci.dump
           pg_restore --list bookesh-ci.dump >/dev/null
           createdb bookesh_restore_check
           pg_restore --exit-on-error --no-owner --no-acl --dbname=bookesh_restore_check bookesh-ci.dump
           restored_revision=$(psql --dbname=bookesh_restore_check --tuples-only --no-align --command="select version_num from alembic_version")
           test "$restored_revision" = "0008_result_release_and_attempt_guard"
+          restored_probe=$(psql --dbname=bookesh_restore_check --tuples-only --no-align --command="select value from recovery_probe where id=1")
+          test "$restored_probe" = "backup-recovery-ok"
