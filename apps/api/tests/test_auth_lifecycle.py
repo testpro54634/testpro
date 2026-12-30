@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from urllib.parse import urlparse, parse_qs
+import re
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -30,7 +30,7 @@ def test_registration_verification_and_login(monkeypatch):
         response=client.post("/auth/register",json={"email":"new@example.com","full_name":"New Student","password":"a long secure password 123"})
         assert response.status_code==201
         assert sent["to"]=="new@example.com"
-        token=parse_qs(urlparse(sent["body"].split(" ")[-1]).query)["token"][0]
+        token=re.search(r"token=([A-Za-z0-9_-]+)",sent["body"]).group(1)
         verified=client.post("/auth/verify-email",json={"token":token})
         assert verified.status_code==200
         assert client.post("/auth/verify-email",json={"token":token}).status_code==400
