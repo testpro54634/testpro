@@ -169,3 +169,54 @@ def get_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = Dep
         db.commit()
         db.refresh(attempt)
     return serialize_attempt(db, attempt)
+
+@router.get("/my/attempts")
+def my_attempts(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    rows = db.execute(select(TestAttempt, Test).join(Test, Test.id == TestAttempt.test_id)
+                      .where(TestAttempt.user_id == user.id)
+                      .order_by(TestAttempt.started_at.desc()).limit(100)).all()
+    return [{"id": attempt.id, "test_id": test.id, "test_title": test.title,
+             "status": attempt.status, "started_at": attempt.started_at,
+             "submitted_at": attempt.submitted_at, "score": attempt.score,
+             "correct_count": attempt.correct_count, "incorrect_count": attempt.incorrect_count,
+             "unanswered_count": attempt.unanswered_count, "total_marks": test.total_marks}
+            for attempt, test in rows]
+
+@router.get("/attempts/{attempt_id}/review")
+def review_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
+                                                   TestAttempt.user_id == user.id))
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    if attempt.status == "in_progress":
+        raise HTTPException(status_code=409, detail="Results are available after submission")
+    items = db.execute(select(TestQuestion, Question).join(
+        Question, Question.id == TestQuestion.question_id
+    ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
+    answers = {a.test_question_id: a.selected_option_ids for a in db.scalars(
+        select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
+    reviewed = []
+    for item, question in items:
+        revision = db.scalar(select(QuestionRevision).where(
+            QuestionRevision.question_id == item.question_id,
+            QuestionRevision.version == item.question_version))
+        snapshot = revision.snapshot if revision else {
+            "prompt": question.prompt, "options": question.options,
+            "correct_option_ids": question.correct_option_ids,
+            "explanation": question.explanation, "subject": question.subject,
+            "topic": question.topic, "question_type": question.question_type,
+        }
+        selected = answers.get(item.id, [])
+        correct_ids = snapshot["correct_option_ids"]
+        reviewed.append({
+            "test_question_id": item.id, "position": item.position,
+            "prompt": snapshot["prompt"], "options": snapshot["options"],
+            "selected_option_ids": selected, "correct_option_ids": correct_ids,
+            "is_correct": bool(selected) and set(selected) == set(correct_ids),
+            "explanation": snapshot.get("explanation"), "subject": snapshot.get("subject"),
+            "topic": snapshot.get("topic"), "marks": item.marks,
+            "negative_marks": item.negative_marks,
+        })
+    return {"attempt_id": attempt.id, "status": attempt.status, "score": attempt.score,
+            "correct_count": attempt.correct_count, "incorrect_count": attempt.incorrect_count,
+            "unanswered_count": attempt.unanswered_count, "questions": reviewed}
