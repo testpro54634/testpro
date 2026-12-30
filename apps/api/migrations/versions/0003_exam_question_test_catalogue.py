@@ -9,6 +9,17 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # PostgreSQL's default Alembic version_num is VARCHAR(32), but later
+    # revision identifiers exceed that length. Widen before Alembic records
+    # this revision at the end of the migration.
+    if op.get_bind().dialect.name == "postgresql":
+        op.alter_column(
+            "alembic_version",
+            "version_num",
+            existing_type=sa.String(length=32),
+            type_=sa.String(length=128),
+            existing_nullable=False,
+        )
     op.create_table(
         "exams",
         sa.Column("id", sa.Uuid(as_uuid=False), primary_key=True),
@@ -93,3 +104,13 @@ def downgrade() -> None:
     op.drop_table("tests")
     op.drop_index("ix_exams_slug", table_name="exams")
     op.drop_table("exams")
+    # This is the earliest revision with an identifier over 32 chars.
+    # All subsequent revisions have been downgraded before this point.
+    if op.get_bind().dialect.name == "postgresql":
+        op.alter_column(
+            "alembic_version",
+            "version_num",
+            existing_type=sa.String(length=128),
+            type_=sa.String(length=32),
+            existing_nullable=False,
+        )
