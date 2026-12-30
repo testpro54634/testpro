@@ -14,9 +14,9 @@ const API = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
 const configs: Record<Section, { title: string; eyebrow: string; description: string; columns: string[] }> = {
   tests: { title: "Test management", eyebrow: "CONTENT / TESTS", description: "Create test drafts, add questions and publish approved tests.", columns: ["TEST NAME", "EXAM ID", "QUESTIONS", "DURATION", "STATUS"] },
   questions: { title: "Question bank", eyebrow: "CONTENT / QUESTION BANK", description: "Create and review bilingual questions, subjects, topics and revisions.", columns: ["QUESTION", "SUBJECT", "TOPIC", "LANGUAGE", "VERSION", "STATUS"] },
-  students: { title: "Students", eyebrow: "PEOPLE / STUDENTS", description: "Student records will appear when the student administration API is implemented.", columns: ["STUDENT", "EMAIL", "JOINED", "STATUS"] },
+  students: { title: "Students", eyebrow: "PEOPLE / STUDENTS", description: "Search student accounts and review email verification and account status.", columns: ["STUDENT", "EMAIL", "JOINED", "STATUS"] },
   payments: { title: "Payments", eyebrow: "FINANCE / PAYMENTS", description: "Verified orders, refunds and reconciliation will appear after payment integration.", columns: ["ORDER", "STUDENT", "AMOUNT", "STATUS"] },
-  reports: { title: "Reports & analytics", eyebrow: "INSIGHTS / REPORTS", description: "Reports will be calculated from verified attempts and payment records.", columns: ["REPORT", "SCOPE", "UPDATED", "STATUS"] }
+  reports: { title: "Reports & analytics", eyebrow: "INSIGHTS / REPORTS", description: "Live learning activity and test performance summaries from submitted attempts.", columns: ["METRIC", "VALUE", "DETAIL"] }
 };
 const nav: [string, string, string][] = [["/admin", "▦", "Overview"], ["/admin/tests", "▤", "Test management"], ["/admin/questions", "◈", "Question bank"], ["/admin/students", "♙", "Students"], ["/admin/payments", "▣", "Payments"], ["/admin/reports", "◷", "Reports"]];
 
@@ -37,6 +37,10 @@ export function AdminWorkspace({ section }: { section: Section }) {
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState("60");
   const [totalMarks, setTotalMarks] = useState("100");
+  const [negativeMarks, setNegativeMarks] = useState("0");
+  const [attemptLimit, setAttemptLimit] = useState("");
+  const [availableFrom, setAvailableFrom] = useState("");
+  const [availableUntil, setAvailableUntil] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [promptEn, setPromptEn] = useState("");
   const [promptHi, setPromptHi] = useState("");
@@ -80,6 +84,21 @@ export function AdminWorkspace({ section }: { section: Section }) {
           ? (data as TestRow[]).map(item => ({ id: item.id, name: item.title, exam: item.exam_id, questions: String(item.question_count), duration: item.duration_minutes + " min", status: item.status }))
           : (data as QuestionRow[]).map(item => ({ id: item.id, name: item.prompt?.en || item.prompt?.hi || "Question " + item.id.slice(0, 8), subject: item.subject, topic: item.topic, language: item.language, version: "v" + item.version, status: item.is_active ? "Active" : "Archived" }));
         setRows(mapped);
+      } else if (section === "students") {
+        const response = await fetch(API + "/admin/students?limit=100", { credentials: "include", cache: "no-store" });
+        if (!response.ok) throw new Error("Student records could not be loaded.");
+        const data = await response.json() as {id:string;full_name:string;email:string;email_verified:boolean;is_active:boolean;created_at:string}[];
+        setRows(data.map(item => ({id:item.id,name:item.full_name,email:item.email,joined:new Date(item.created_at).toLocaleDateString(),status:item.is_active ? (item.email_verified ? "Verified" : "Unverified") : "Inactive"})));
+      } else if (section === "reports") {
+        const response = await fetch(API + "/admin/reports/overview", { credentials: "include", cache: "no-store" });
+        if (!response.ok) throw new Error("Report summary could not be loaded.");
+        const data = await response.json() as {students_total:number;tests_total:number;tests_published:number;attempts_total:number;attempts_completed:number;average_score:number|null};
+        setRows([
+          {id:"students",name:"Student accounts",questions:String(data.students_total),status:"Registered"},
+          {id:"tests",name:"Tests created",questions:String(data.tests_total),status:data.tests_published+" published"},
+          {id:"attempts",name:"Attempts started",questions:String(data.attempts_total),status:data.attempts_completed+" completed"},
+          {id:"average",name:"Average score",questions:data.average_score === null ? "—" : String(data.average_score),status:"Submitted attempts"}
+        ]);
       } else { setRows([]); }
       setMessage("");
     } catch (error) {
@@ -129,7 +148,9 @@ export function AdminWorkspace({ section }: { section: Section }) {
       if (!selectedIds.length) throw new Error("Select at least one question.");
       const response = await fetch(API + "/admin/tests", { method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
         exam_id:examId, title, duration_minutes:Number(duration), total_marks:Number(totalMarks),
-        questions:selectedIds.map((question_id,index)=>({question_id,position:index+1,marks:Math.max(1,Math.floor(Number(totalMarks)/selectedIds.length)),negative_marks:0}))
+        negative_marking:Number(negativeMarks), attempt_limit:attemptLimit ? Number(attemptLimit) : null,
+        available_from:availableFrom ? new Date(availableFrom).toISOString() : null, available_until:availableUntil ? new Date(availableUntil).toISOString() : null,
+        questions:selectedIds.map((question_id,index)=>({question_id,position:index+1,marks:Math.max(1,Math.floor(Number(totalMarks)/selectedIds.length)),negative_marks:Number(negativeMarks)}))
       })});
       const body = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(body.detail || "Test draft could not be created.");
@@ -173,7 +194,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
       </form>}
       {showForm && section==="tests" && <form className="admin-create-form" onSubmit={createTest}>
         <h3>Create test draft</h3><div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>{setExamId(e.target.value);setSelectedIds([]);}}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Test title<input required minLength={3} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>Duration (minutes)<input required type="number" min="1" max="600" value={duration} onChange={e=>setDuration(e.target.value)}/></label><label>Total marks<input required type="number" min="0" value={totalMarks} onChange={e=>setTotalMarks(e.target.value)}/></label></div>
-        <p className="admin-form-hint">Choose active questions from the selected exam. The draft uses equal marks per question and zero negative marking; detailed scoring controls can be added in the next iteration.</p>
+        <div className="admin-form-grid"><label>Negative marks per incorrect answer<input type="number" min="0" step="0.25" value={negativeMarks} onChange={e=>setNegativeMarks(e.target.value)}/></label><label>Attempt limit (blank = unlimited)<input type="number" min="1" value={attemptLimit} onChange={e=>setAttemptLimit(e.target.value)}/></label><label>Available from (optional)<input type="datetime-local" value={availableFrom} onChange={e=>setAvailableFrom(e.target.value)}/></label><label>Available until (optional)<input type="datetime-local" value={availableUntil} onChange={e=>setAvailableUntil(e.target.value)}/></label></div><p className="admin-form-hint">Choose active questions. Marks are currently distributed equally; negative marks, attempt limit and availability window are stored in the test settings.</p>
         <div className="admin-question-picker"><strong>Questions ({selectedIds.length} selected)</strong>{eligibleQuestions.length===0?<p>No active questions found for this exam. Add questions first.</p>:eligibleQuestions.map(question=><label key={question.id}><input type="checkbox" checked={selectedIds.includes(question.id)} onChange={e=>setSelectedIds(ids=>e.target.checked?[...ids,question.id]:ids.filter(id=>id!==question.id))}/><span>{question.prompt.en||question.prompt.hi||question.id} <small>{question.subject} · {question.topic}</small></span></label>)}</div>
         <button className="btn btn-primary" disabled={busyId==="create" || !examId || !selectedIds.length}>{busyId==="create"?"Creating…":"Create draft"}</button>
       </form>}
@@ -183,9 +204,9 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <span className="admin-result-count">{loading ? "Loading…" : filtered.length + " of " + rows.length + " records"}</span>
       </div>
       <div className="admin-table-wrap"><table className="admin-table"><thead><tr>{config.columns.map(column => <th key={column}>{column}</th>)}<th>ACTION</th></tr></thead><tbody>
-        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : [row.name,row.subject,row.topic,row.language,row.version,row.status]).map((value,index)=><td key={index}>{index === (section === "tests" ? 4 : 5) ? <span className={"admin-status " + (value === "published" || value === "Active" ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish"}</button> : <span className="muted-action">{section === "questions" ? row.version : "—"}</span>}</td></tr>)}
+        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : section === "questions" ? [row.name,row.subject,row.topic,row.language,row.version,row.status] : section === "students" ? [row.name,row.email,row.joined,row.status] : [row.name,row.questions,row.status]).map((value,index)=><td key={index}>{(section === "tests" && index === 4) || (section === "questions" && index === 5) || (section === "students" && index === 3) ? <span className={"admin-status " + (["published","Active","Verified","Registered"].includes(value) ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish"}</button> : <span className="muted-action">{section === "questions" ? row.version : "—"}</span>}</td></tr>)}
       </tbody></table>
-      {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" ? "Data is loaded from the admin API when configured." : "This module's backend endpoint is still pending."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
+      {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" || section === "students" || section === "reports" ? "Data is loaded from the authenticated BOOKESH API." : "Payment management is intentionally not included in this development phase."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
       </div>
       <div className="admin-footnote">All admin data requests use the authenticated API session. Server-side role and resource permissions remain authoritative.</div>
     </section>
