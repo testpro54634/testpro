@@ -128,3 +128,71 @@ def test_decimal_historical_scoring_manual_release_and_deadline():
         app.dependency_overrides.pop(get_db,None); engine.dispose()
 
 
+
+
+def test_postgres_concurrent_attempt_start_answer_save_and_submit():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("PostgreSQL concurrency test requires TEST_DATABASE_URL")
+    engine = create_engine(database_url, pool_size=10, max_overflow=10)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    def override_get_db():
+        with Session() as db:
+            yield db
+    app.dependency_overrides[get_db] = override_get_db
+    clients = []
+    try:
+        with Session() as db:
+            exam = Exam(slug="parallel-cbt", title="Parallel CBT", category="Practice")
+            student = User(email="parallel-student@example.com", full_name="Parallel Student",
+                password_hash=hash_password("secure student password 123"),
+                email_verified_at=datetime.now(timezone.utc))
+            db.add_all([exam, student]); db.flush()
+            question = Question(exam_id=exam.id, prompt={"en":"Concurrent question"},
+                options=[{"id":"a","en":"A"},{"id":"b","en":"B"}], correct_option_ids=["a"],
+                subject="Math", topic="Concurrency")
+            db.add(question); db.flush()
+            test = Test(exam_id=exam.id, title="Parallel Test", status="published",
+                duration_minutes=20, total_marks=1, negative_marking=0, attempt_limit=1)
+            db.add(test); db.flush()
+            item = TestQuestion(test_id=test.id, question_id=question.id, question_version=1,
+                position=1, marks=1, negative_marks=0)
+            db.add(item); db.commit()
+            test_id, item_id = test.id, item.id
+        first, second = TestClient(app), TestClient(app)
+        clients.extend([first, second])
+        for client in clients:
+            assert client.post("/auth/login", json={"email":"parallel-student@example.com",
+                "password":"secure student password 123"}).status_code == 200
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            starts = list(pool.map(lambda client: client.post(f"/tests/{test_id}/attempts"), clients))
+        assert [response.status_code for response in starts] == [201, 201]
+        attempt_ids = {response.json()["id"] for response in starts}
+        assert len(attempt_ids) == 1
+        attempt_id = next(iter(attempt_ids))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saves = list(pool.map(lambda pair: pair[0].put(
+                f"/attempts/{attempt_id}/answers/{item_id}",
+                json={"selected_option_ids":[pair[1]]}), [(first,"a"),(second,"b")]))
+        assert [response.status_code for response in saves] == [200, 200]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            submissions = list(pool.map(lambda client: client.post(
+                f"/attempts/{attempt_id}/submit"), clients))
+        assert [response.status_code for response in submissions] == [200, 200]
+        assert submissions[0].json()["status"] == submissions[1].json()["status"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            limited = list(pool.map(lambda client: client.post(f"/tests/{test_id}/attempts"), clients))
+        assert [response.status_code for response in limited] == [409, 409]
+        with Session() as db:
+            attempts = db.query(TestAttempt).filter_by(test_id=test_id).all()
+            assert len(attempts) == 1
+            assert attempts[0].status == "submitted"
+            assert db.query(AttemptAnswer).filter_by(attempt_id=attempt_id).count() == 1
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        for client in clients:
+            client.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
