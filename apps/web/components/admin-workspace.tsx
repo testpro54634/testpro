@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type Section = "tests" | "questions" | "students" | "payments" | "reports";
 type Profile = { id: string; email: string; full_name: string; role: string };
 type Exam = { id: string; title: string; category: string };
-type TestRow = { id: string; title: string; exam_id: string; status: string; question_count: number; duration_minutes: number; total_marks: number; is_paid: boolean };
+type TestRow = { id: string; title: string; exam_id: string; status: string; question_count: number; duration_minutes: number; total_marks: number; is_paid: boolean; result_release_mode?: string; results_published?: boolean };
 type QuestionRow = { id: string; exam_id: string; prompt: Record<string, string>; subject: string; topic: string; language: string; difficulty: string; version: number; is_active: boolean; options?: {id:string;en?:string;hi?:string}[]; correct_option_ids?: string[]; question_type?: string; explanation?: Record<string,string> };
 type Row = Record<string, string>;
 
@@ -87,7 +87,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         const qData = questionResponse.ok ? await questionResponse.json() as QuestionRow[] : [];
         setQuestions(qData);
         const mapped: Row[] = section === "tests"
-          ? (data as TestRow[]).map(item => ({ id: item.id, name: item.title, exam: item.exam_id, questions: String(item.question_count), duration: item.duration_minutes + " min", status: item.status }))
+          ? (data as TestRow[]).map(item => ({ id: item.id, name: item.title, exam: item.exam_id, questions: String(item.question_count), duration: item.duration_minutes + " min", status: item.status, release: item.result_release_mode || "immediate", released: String(Boolean(item.results_published)) }))
           : (data as QuestionRow[]).map(item => ({ id: item.id, name: item.prompt?.en || item.prompt?.hi || "Question " + item.id.slice(0, 8), subject: item.subject, topic: item.topic, language: item.language, version: "v" + item.version, status: item.is_active ? "Active" : "Archived" }));
         setRows(mapped);
       } else if (section === "students") {
@@ -127,6 +127,17 @@ export function AdminWorkspace({ section }: { section: Section }) {
       if (!response.ok) throw new Error(body.detail || "Test could not be published.");
       setMessage("Test published successfully."); await load();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Publish failed."); }
+    finally { setBusyId(""); }
+  }
+
+  async function publishResults(id: string) {
+    setBusyId(id); setMessage("");
+    try {
+      const response = await fetch(API + "/admin/tests/" + id + "/publish-results", { method:"POST", credentials:"include" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail || "Results could not be published.");
+      setMessage("Results published successfully."); await load();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Result publication failed."); }
     finally { setBusyId(""); }
   }
 
@@ -236,7 +247,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         <span className="admin-result-count">{loading ? "Loading…" : filtered.length + " of " + rows.length + " records"}</span>
       </div>
       <div className="admin-table-wrap"><table className="admin-table"><thead><tr>{config.columns.map(column => <th key={column}>{column}</th>)}<th>ACTION</th></tr></thead><tbody>
-        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : section === "questions" ? [row.name,row.subject,row.topic,row.language,row.version,row.status] : section === "students" ? [row.name,row.email,row.joined,row.status] : [row.name,row.questions,row.status]).map((value,index)=><td key={index}>{(section === "tests" && index === 4) || (section === "questions" && index === 5) || (section === "students" && index === 3) ? <span className={"admin-status " + (["published","Active","Verified","Registered"].includes(value) ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish"}</button> : section === "questions" && authState === "signed-in" ? <span className="admin-row-actions"><button className="admin-action-button" onClick={()=>{const item=questions.find(question=>question.id===row.id);if(item)beginQuestionEdit(item);}}>Edit</button><button className="admin-action-button" disabled={busyId===row.id} onClick={()=>void viewRevisions(row.id)}>Revisions</button></span> : <span className="muted-action">—</span>}</td></tr>)}
+        {filtered.map(row => <tr key={row.id}>{(section === "tests" ? [row.name,row.exam,row.questions,row.duration,row.status] : section === "questions" ? [row.name,row.subject,row.topic,row.language,row.version,row.status] : section === "students" ? [row.name,row.email,row.joined,row.status] : [row.name,row.questions,row.status]).map((value,index)=><td key={index}>{(section === "tests" && index === 4) || (section === "questions" && index === 5) || (section === "students" && index === 3) ? <span className={"admin-status " + (["published","Active","Verified","Registered"].includes(value) ? "published" : "")}>{value}</span> : index === 0 ? <b title={value}>{value.length > 68 ? value.slice(0,68) + "…" : value}</b> : value}</td>)}<td>{section === "tests" && row.status !== "published" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publish(row.id)}>{busyId === row.id ? "Publishing…" : "Publish test"}</button> : section === "tests" && row.status === "published" && row.release === "manual" && row.released !== "true" && authState === "signed-in" ? <button className="admin-action-button" disabled={busyId === row.id} onClick={() => void publishResults(row.id)}>{busyId === row.id ? "Publishing…" : "Publish results"}</button> : section === "questions" && authState === "signed-in" ? <span className="admin-row-actions"><button className="admin-action-button" onClick={()=>{const item=questions.find(question=>question.id===row.id);if(item)beginQuestionEdit(item);}}>Edit</button><button className="admin-action-button" disabled={busyId===row.id} onClick={()=>void viewRevisions(row.id)}>Revisions</button></span> : <span className="muted-action">—</span>}</td></tr>)}
       </tbody></table>
       {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" || section === "students" || section === "reports" ? "Data is loaded from the authenticated BOOKESH API." : "Payment management is intentionally not included in this development phase."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
       </div>
