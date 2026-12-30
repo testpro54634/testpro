@@ -210,7 +210,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
       {message && <div className="admin-notice" role="status">{message}</div>}
       <div className="admin-section-head"><div><small>WORKSPACE</small><h2>{config.title}</h2></div>{canCreate && <button className="btn btn-primary btn-small" onClick={()=>setShowForm(value=>!value)}>{showForm ? "Close form" : section==="questions" ? "+ Add question" : "+ Create test"}</button>}</div>
       {showForm && section==="questions" && <form className="admin-create-form" onSubmit={createQuestion}>
-        <h3>New question</h3>
+        <h3>{editingQuestionId ? "Edit question" : "New question"}</h3>
         <div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>setExamId(e.target.value)}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Subject<input required value={subject} onChange={e=>setSubject(e.target.value)} placeholder="General Knowledge"/></label><label>Topic<input required value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Indian Polity"/></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label></div>
         <label>Question (English)<textarea required value={promptEn} onChange={e=>setPromptEn(e.target.value)} rows={2}/></label><label>Question (Hindi, optional)<textarea value={promptHi} onChange={e=>setPromptHi(e.target.value)} rows={2}/></label>
         <div className="admin-form-grid">{optionFields.map(field=><label key={field.letter}>Option {field.letter}<input required value={field.value} onChange={e=>field.setValue(e.target.value)}/></label>)}</div>
@@ -233,7 +233,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
       </tbody></table>
       {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" || section === "students" || section === "reports" ? "Data is loaded from the authenticated BOOKESH API." : "Payment management is intentionally not included in this development phase."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
       </div>
-      <div className="admin-footnote">All admin data requests use the authenticated API session. Server-side role and resource permissions remain authoritative.</div>
+      {revisionHistory.length > 0 && <div className="admin-notice"><strong>Question revision history:</strong> {revisionHistory.map(item=>"v"+item.version+" · "+new Date(item.created_at).toLocaleString()).join("  |  ")}</div>}\n      <div className="admin-footnote">All admin data requests use the authenticated API session. Server-side role and resource permissions remain authoritative.</div>
     </section>
   </main>;
 }
