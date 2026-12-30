@@ -233,7 +233,8 @@ export function AdminWorkspace({ section }: { section: Section }) {
       </tbody></table>
       {!loading && filtered.length === 0 && <div className="admin-empty"><strong>{rows.length ? "No matching records" : "No live records available"}</strong><span>{section === "tests" || section === "questions" || section === "students" || section === "reports" ? "Data is loaded from the authenticated BOOKESH API." : "Payment management is intentionally not included in this development phase."}</span><button className="btn btn-outline btn-small" onClick={() => {setSearch("");setStatus("all");}}>Clear filters</button></div>}
       </div>
-      {revisionHistory.length > 0 && <div className="admin-notice"><strong>Question revision history:</strong> {revisionHistory.map(item=>"v"+item.version+" · "+new Date(item.created_at).toLocaleString()).join("  |  ")}</div>}\n      <div className="admin-footnote">All admin data requests use the authenticated API session. Server-side role and resource permissions remain authoritative.</div>
+      {revisionHistory.length > 0 && <div className="admin-notice"><strong>Question revision history:</strong> {revisionHistory.map(item=>"v"+item.version+" · "+new Date(item.created_at).toLocaleString()).join("  |  ")}</div>}
+      <div className="admin-footnote">All admin data requests use the authenticated API session. Server-side role and resource permissions remain authoritative.</div>
     </section>
   </main>;
 }
