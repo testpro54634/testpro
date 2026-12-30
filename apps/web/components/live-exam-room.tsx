@@ -1,5 +1,6 @@
 "use client";
-import Link from "next/link";\nimport {useRouter} from "next/navigation";
+import Link from "next/link";
+import {useRouter} from "next/navigation";
 import {useCallback,useEffect,useMemo,useState} from "react";
 const API=(process.env.NEXT_PUBLIC_API_BASE_URL||"").replace(/\/$/,"");
 type Option={id:string;en?:string;hi?:string};
