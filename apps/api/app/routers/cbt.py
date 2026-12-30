@@ -12,6 +12,7 @@ router = APIRouter(tags=["cbt-attempts"])
 
 class AnswerInput(BaseModel):
     selected_option_ids: list[str] = Field(max_length=8)
+    is_marked_for_review: bool = False
 
 
 def as_utc(value: datetime) -> datetime:
@@ -60,8 +61,8 @@ def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool
         rows = db.execute(select(TestQuestion, Question).join(
             Question, Question.id == TestQuestion.question_id
         ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
-        saved = {a.test_question_id: a.selected_option_ids for a in db.scalars(
-            select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
+        saved_rows = db.scalars(select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()
+        saved = {a.test_question_id: a for a in saved_rows}
         question_payloads = []
         for item, question in rows:
             revision = db.scalar(select(QuestionRevision).where(
@@ -79,7 +80,8 @@ def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool
                              "prompt": snapshot["prompt"], "options": snapshot["options"],
                              "subject": snapshot.get("subject", question.subject),
                              "topic": snapshot.get("topic", question.topic)},
-                "selected_option_ids": saved.get(item.id, [])})
+                "selected_option_ids": saved[item.id].selected_option_ids if item.id in saved else [],
+                "is_marked_for_review": saved[item.id].is_marked_for_review if item.id in saved else False})
         result["questions"] = question_payloads
     return result
 
@@ -147,11 +149,14 @@ def save_answer(attempt_id: str, test_question_id: str, payload: AnswerInput,
         AttemptAnswer.attempt_id == attempt.id, AttemptAnswer.test_question_id == item.id))
     if answer:
         answer.selected_option_ids = payload.selected_option_ids
+        answer.is_marked_for_review = payload.is_marked_for_review
     else:
         db.add(AttemptAnswer(attempt_id=attempt.id, test_question_id=item.id,
-                             selected_option_ids=payload.selected_option_ids))
+                             selected_option_ids=payload.selected_option_ids,
+                             is_marked_for_review=payload.is_marked_for_review))
     db.commit()
-    return {"saved": True, "test_question_id": item.id, "selected_option_ids": payload.selected_option_ids}
+    return {"saved": True, "test_question_id": item.id, "selected_option_ids": payload.selected_option_ids,
+            "is_marked_for_review": payload.is_marked_for_review}
 
 
 @router.post("/attempts/{attempt_id}/submit")
@@ -213,7 +218,7 @@ def review_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = 
     items = db.execute(select(TestQuestion, Question).join(
         Question, Question.id == TestQuestion.question_id
     ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
-    answers = {a.test_question_id: a.selected_option_ids for a in db.scalars(
+    answers = {a.test_question_id: a for a in db.scalars(
         select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
     reviewed = []
     for item, question in items:
@@ -226,12 +231,14 @@ def review_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = 
             "explanation": question.explanation, "subject": question.subject,
             "topic": question.topic, "question_type": question.question_type,
         }
-        selected = answers.get(item.id, [])
+        answer = answers.get(item.id)
+        selected = answer.selected_option_ids if answer else []
         correct_ids = snapshot["correct_option_ids"]
         reviewed.append({
             "test_question_id": item.id, "position": item.position,
             "prompt": snapshot["prompt"], "options": snapshot["options"],
-            "selected_option_ids": selected, "correct_option_ids": correct_ids,
+            "selected_option_ids": selected, "is_marked_for_review": answer.is_marked_for_review if answer else False,
+            "correct_option_ids": correct_ids,
             "is_correct": bool(selected) and set(selected) == set(correct_ids),
             "explanation": snapshot.get("explanation"), "subject": snapshot.get("subject"),
             "topic": snapshot.get("topic"), "marks": item.marks,

@@ -183,6 +183,7 @@ class AttemptAnswer(Base):
     attempt_id: Mapped[str] = mapped_column(ForeignKey("test_attempts.id", ondelete="CASCADE"), nullable=False)
     test_question_id: Mapped[str] = mapped_column(ForeignKey("test_questions.id", ondelete="CASCADE"), nullable=False)
     selected_option_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    is_marked_for_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     attempt: Mapped[TestAttempt] = relationship(back_populates="answers")
 
