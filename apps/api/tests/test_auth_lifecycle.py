@@ -44,7 +44,7 @@ def test_password_reset_consumes_token_and_revokes_sessions(monkeypatch):
     from app.routers import auth
     client,Session,engine=client_db()
     sent={}
-    monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(smtp_host="mail.example",smtp_from="noreply@example.com",web_origin="https://exam.example"))
+    monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(smtp_host="mail.example",smtp_from="noreply@example.com",web_origin="https://exam.example",app_env="development"))
     monkeypatch.setattr(auth,"send_account_email",lambda to,subject,body:sent.update({"body":body}))
     try:
         with Session() as db:
@@ -53,7 +53,7 @@ def test_password_reset_consumes_token_and_revokes_sessions(monkeypatch):
         client.post("/auth/login",json={"email":"reset@example.com","password":"old secure password 123"})
         response=client.post("/auth/forgot-password",json={"email":"reset@example.com"})
         assert response.status_code==200
-        token=parse_qs(urlparse(sent["body"].split(" ")[-1]).query)["token"][0]
+        token=re.search(r"token=([A-Za-z0-9_-]+)",sent["body"]).group(1)
         changed=client.post("/auth/reset-password",json={"token":token,"password":"new secure password 456"})
         assert changed.status_code==200
         assert client.post("/auth/reset-password",json={"token":token,"password":"another secure password 789"}).status_code==400
