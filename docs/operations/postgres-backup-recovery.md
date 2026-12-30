@@ -79,6 +79,23 @@ Then verify:
 
 Record recovery start/end UTC timestamps, backup age, restore duration, checks performed and any errors. This repository does not define an approved RPO/RTO; the service owner must set those targets.
 
+## Progressive CBT load rehearsal
+
+The k6 scenario is `apps/api/loadtests/k6-cbt.js`. Run it only against isolated staging with synthetic users. It ramps through 100, 500, 1,000, 2,500 and 5,000 virtual users. The email template must use `{vu}`, and staging must have one pre-created, verified user per VU. The selected test must be published, free, and have no attempt limit (or the script must be adapted for the staging test's policy).
+
+```sh
+export BOOKESH_API_URL="https://<staging-api-host>"
+export BOOKESH_TEST_ID="<published-synthetic-test-id>"
+export BOOKESH_TEST_EMAIL_TEMPLATE="load-{vu}@<staging-test-domain>"
+export BOOKESH_TEST_PASSWORD="<staging-test-password>"
+k6 run --summary-export=bookesh-k6-summary.json \
+  --out json=bookesh-k6-metrics.json apps/api/loadtests/k6-cbt.js
+```
+
+Do not commit the output files or credentials. Run each stage separately if a failure requires diagnosis. Capture p50/p90/p95/p99 latency, throughput, HTTP failure rate, the custom login/start/answer/submit trends, and server-side metrics at each plateau. Collect PostgreSQL active connections, transaction rate, lock waits, CPU, memory, disk I/O and query latency; collect API host/container CPU, memory, network and restart counts. Use the same observation window and record instance sizes, PostgreSQL settings, test size and request mix. A k6 result alone cannot report database or host resource usage.
+
+The default k6 thresholds are initial guardrails, not a capacity certification. The 5,000-user stage must only be run after lower stages are stable and the staging owner approves the resource impact. Stop the run if errors, saturation, queueing or database connection exhaustion rise materially. Keep the JSON summary and monitoring exports outside Git as test evidence.
+
 ## Current evidence boundary
 
 GitHub Actions runs migrations against ephemeral SQLite and PostgreSQL 16 service databases. Those checks are CI evidence, not a staging rehearsal, a backup recovery drill, or a production approval. No external staging database is configured in this repository.
