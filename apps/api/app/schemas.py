@@ -115,3 +115,18 @@ class TestCreateInput(BaseModel):
         if any(item.negative_marks != self.negative_marking for item in self.questions):
             raise ValueError("Question negative marks must match the test-level negative_marking")
         return self
+
+
+class ResultReleaseInput(BaseModel):
+    result_release_mode: Literal["immediate", "scheduled", "manual"]
+    result_release_at: datetime | None = None
+    answer_key_visible: bool = True
+    explanations_visible: bool = True
+
+    @model_validator(mode="after")
+    def validate_release_time(self):
+        if self.result_release_mode == "scheduled" and self.result_release_at is None:
+            raise ValueError("Scheduled result release requires a release date and time")
+        if self.result_release_mode != "scheduled" and self.result_release_at is not None:
+            raise ValueError("A release date is only valid for scheduled release")
+        return self
