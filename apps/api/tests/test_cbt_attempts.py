@@ -187,6 +187,8 @@ def test_postgres_concurrent_attempt_start_answer_save_and_submit():
                 f"/attempts/{attempt_id}/submit"), clients))
         assert [response.status_code for response in submissions] == [200, 200]
         assert submissions[0].json()["status"] == submissions[1].json()["status"]
+        assert submissions[0].json()["score"] == submissions[1].json()["score"]
+        assert submissions[0].json()["correct_count"] == submissions[1].json()["correct_count"]
         with ThreadPoolExecutor(max_workers=2) as pool:
             limited = list(pool.map(lambda client: client.post(f"/tests/{test_id}/attempts"), clients))
         assert [response.status_code for response in limited] == [409, 409]
@@ -194,6 +196,8 @@ def test_postgres_concurrent_attempt_start_answer_save_and_submit():
             attempts = db.query(TestAttempt).filter_by(test_id=test_id).all()
             assert len(attempts) == 1
             assert attempts[0].status == "submitted"
+            assert attempts[0].submitted_at is not None
+            assert attempts[0].score == Decimal(str(submissions[0].json()["score"]))
             assert db.query(AttemptAnswer).filter_by(attempt_id=attempt_id).count() == 1
     finally:
         app.dependency_overrides.pop(get_db, None)
