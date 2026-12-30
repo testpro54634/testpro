@@ -90,7 +90,9 @@ def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool
 
 @router.post("/tests/{test_id}/attempts", status_code=201)
 def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    test = db.scalar(select(Test).options(joinedload(Test.items)).where(Test.id == test_id))
+    # Serialize attempt creation per test on databases that support row locks.
+    test = db.scalar(select(Test).options(joinedload(Test.items)).where(
+        Test.id == test_id).with_for_update())
     if not test or test.status != "published":
         raise HTTPException(status_code=404, detail="Published test not found")
     if test.is_paid:
@@ -102,7 +104,8 @@ def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depe
         raise HTTPException(status_code=409, detail="Test availability has ended")
     existing = db.scalar(select(TestAttempt).where(
         TestAttempt.user_id == user.id, TestAttempt.test_id == test.id,
-        TestAttempt.status == "in_progress").order_by(TestAttempt.started_at.desc()))
+        TestAttempt.status == "in_progress").order_by(
+            TestAttempt.started_at.desc()).with_for_update())
     if existing:
         if as_utc(existing.deadline_at) <= now:
             score_attempt(db, existing, test, expired=True)
@@ -127,7 +130,7 @@ def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depe
 def save_answer(attempt_id: str, test_question_id: str, payload: AnswerInput,
                 db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
-        TestAttempt.user_id == user.id))
+        TestAttempt.user_id == user.id).with_for_update())
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     test = db.get(Test, attempt.test_id)
@@ -166,7 +169,7 @@ def save_answer(attempt_id: str, test_question_id: str, payload: AnswerInput,
 @router.post("/attempts/{attempt_id}/submit")
 def submit_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     attempt = db.scalar(select(TestAttempt).where(TestAttempt.id == attempt_id,
-        TestAttempt.user_id == user.id))
+        TestAttempt.user_id == user.id).with_for_update())
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     if attempt.status == "in_progress":

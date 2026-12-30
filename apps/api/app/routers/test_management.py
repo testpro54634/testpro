@@ -59,6 +59,34 @@ def publish_test(test_id: str, db: Session = Depends(get_db),
         raise HTTPException(status_code=409, detail="A test must contain questions before publishing")
     if test.is_paid and test.price_paise <= 0:
         raise HTTPException(status_code=409, detail="Paid test price is not configured")
+    # Freeze the exact question content and answer key used by this published test.
+    # Later edits to the question bank must never change an active or historical test.
+    for item in test.items:
+        question = db.get(Question, item.question_id)
+        if question is None or not question.is_active:
+            raise HTTPException(status_code=409, detail="A test question is no longer active")
+        revision = db.scalar(select(QuestionRevision).where(
+            QuestionRevision.question_id == question.id,
+            QuestionRevision.version == item.question_version))
+        if revision is None:
+            if question.version != item.question_version:
+                raise HTTPException(status_code=409, detail="A test question revision is missing")
+            db.add(QuestionRevision(
+                question_id=question.id,
+                version=question.version,
+                snapshot={
+                    "question_type": question.question_type,
+                    "language": question.language,
+                    "prompt": question.prompt,
+                    "options": question.options,
+                    "correct_option_ids": question.correct_option_ids,
+                    "explanation": question.explanation,
+                    "subject": question.subject,
+                    "topic": question.topic,
+                    "difficulty": question.difficulty,
+                },
+            ))
+    db.flush()
     test.status = "published"
     db.add(AuditLog(actor_user_id=actor.id, action="test.published", resource_type="test",
                     resource_id=test.id))

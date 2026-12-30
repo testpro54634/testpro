@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database import Base
@@ -43,6 +43,14 @@ def test_admin_can_create_and_publish_a_test_with_versioned_question_links():
         published = client.post(f"/admin/tests/{created.json()['id']}/publish")
         assert published.status_code == 200
         assert published.json()["status"] == "published"
+        from app.models import QuestionRevision
+        with Session() as db:
+            revision = db.scalar(select(QuestionRevision).where(
+                QuestionRevision.question_id == question_id,
+                QuestionRevision.version == 1))
+            assert revision is not None
+            assert revision.snapshot["prompt"] == {"en": "2+2?"}
+            assert revision.snapshot["correct_option_ids"] == ["a"]
         assert client.get("/catalog/tests").json()[0]["title"] == "NTPC Practice 01"
     finally:
         app.dependency_overrides.pop(get_db, None)
