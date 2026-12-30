@@ -8,6 +8,12 @@ class Settings(BaseSettings):
     web_origin: str = "http://localhost:3000"
     database_url: str = "postgresql+psycopg://bookesh:bookesh_dev_only@localhost:5432/bookesh"
     session_secret: str = "development-only-change-me"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_starttls: bool = True
 
     @field_validator("app_env")
     @classmethod
