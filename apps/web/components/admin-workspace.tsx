@@ -84,6 +84,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
         ]);
         if (!response.ok) throw new Error("The admin data could not be loaded. Check API access and permissions.");
         const data = await response.json();
+        if (section === "tests") setTests(data as TestRow[]);
         const qData = questionResponse.ok ? await questionResponse.json() as QuestionRow[] : [];
         setQuestions(qData);
         const mapped: Row[] = section === "tests"
