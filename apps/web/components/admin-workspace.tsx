@@ -40,6 +40,10 @@ export function AdminWorkspace({ section }: { section: Section }) {
   const [duration, setDuration] = useState("60");
   const [totalMarks, setTotalMarks] = useState("100");
   const [negativeMarks, setNegativeMarks] = useState("0");
+  const [resultReleaseMode, setResultReleaseMode] = useState<"immediate" | "scheduled" | "manual">("immediate");
+  const [resultReleaseAt, setResultReleaseAt] = useState("");
+  const [answerKeyVisible, setAnswerKeyVisible] = useState(true);
+  const [explanationsVisible, setExplanationsVisible] = useState(true);
   const [attemptLimit, setAttemptLimit] = useState("");
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableUntil, setAvailableUntil] = useState("");
@@ -174,8 +178,11 @@ export function AdminWorkspace({ section }: { section: Section }) {
       const response = await fetch(API + "/admin/tests", { method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
         exam_id:examId, title, duration_minutes:Number(duration), total_marks:Number(totalMarks),
         negative_marking:Number(negativeMarks), attempt_limit:attemptLimit ? Number(attemptLimit) : null,
+        result_release_mode:resultReleaseMode,
+        result_release_at:resultReleaseMode==="scheduled" && resultReleaseAt ? new Date(resultReleaseAt).toISOString() : null,
+        answer_key_visible:answerKeyVisible, explanations_visible:explanationsVisible,
         available_from:availableFrom ? new Date(availableFrom).toISOString() : null, available_until:availableUntil ? new Date(availableUntil).toISOString() : null,
-        questions:selectedIds.map((question_id,index)=>({question_id,position:index+1,marks:Number((Number(totalMarks)/selectedIds.length).toFixed(2)),negative_marks:Number(negativeMarks)}))
+        questions:(()=>{const cents=Math.round(Number(totalMarks)*100);const base=Math.floor(cents/selectedIds.length);const remainder=cents%selectedIds.length;return selectedIds.map((question_id,index)=>({question_id,position:index+1,marks:(base+(index<remainder?1:0))/100,negative_marks:Number(negativeMarks)}));})()
       })});
       const body = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(body.detail || "Test draft could not be created.");
@@ -219,7 +226,7 @@ export function AdminWorkspace({ section }: { section: Section }) {
       </form>}
       {showForm && section==="tests" && <form className="admin-create-form" onSubmit={createTest}>
         <h3>Create test draft</h3><div className="admin-form-grid"><label>Exam<select required value={examId} onChange={e=>{setExamId(e.target.value);setSelectedIds([]);}}>{exams.map(exam=><option key={exam.id} value={exam.id}>{exam.title}</option>)}</select></label><label>Test title<input required minLength={3} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>Duration (minutes)<input required type="number" min="1" max="600" value={duration} onChange={e=>setDuration(e.target.value)}/></label><label>Total marks<input required type="number" min="0" step="0.01" value={totalMarks} onChange={e=>setTotalMarks(e.target.value)}/></label></div>
-        <div className="admin-form-grid"><label>Negative marks per incorrect answer (e.g. 0.50)<input type="number" min="0" step="1" value={negativeMarks} onChange={e=>setNegativeMarks(e.target.value)}/></label><label>Attempt limit (blank = unlimited)<input type="number" min="1" value={attemptLimit} onChange={e=>setAttemptLimit(e.target.value)}/></label><label>Available from (optional)<input type="datetime-local" value={availableFrom} onChange={e=>setAvailableFrom(e.target.value)}/></label><label>Available until (optional)<input type="datetime-local" value={availableUntil} onChange={e=>setAvailableUntil(e.target.value)}/></label></div><p className="admin-form-hint">Choose active questions. Marks are currently distributed equally; negative marks, attempt limit and availability window are stored in the test settings.</p>
+        <div className="admin-form-grid"><label>Negative marks per incorrect answer (e.g. 0.50)<input type="number" min="0" step="0.01" value={negativeMarks} onChange={e=>setNegativeMarks(e.target.value)}/></label><label>Attempt limit (blank = unlimited)<input type="number" min="1" value={attemptLimit} onChange={e=>setAttemptLimit(e.target.value)}/></label><label>Available from (optional)<input type="datetime-local" value={availableFrom} onChange={e=>setAvailableFrom(e.target.value)}/></label><label>Available until (optional)<input type="datetime-local" value={availableUntil} onChange={e=>setAvailableUntil(e.target.value)}/></label></div><div className="admin-form-grid"><label>Result release<select value={resultReleaseMode} onChange={e=>setResultReleaseMode(e.target.value as "immediate"|"scheduled"|"manual")}><option value="immediate">Immediately after submission</option><option value="scheduled">At scheduled date/time</option><option value="manual">Manual publication by admin</option></select></label>{resultReleaseMode==="scheduled"&&<label>Result release date/time<input required type="datetime-local" value={resultReleaseAt} onChange={e=>setResultReleaseAt(e.target.value)}/></label>}</div><div className="admin-form-grid"><label><input type="checkbox" checked={answerKeyVisible} onChange={e=>setAnswerKeyVisible(e.target.checked)}/> Show answer key after release</label><label><input type="checkbox" checked={explanationsVisible} onChange={e=>setExplanationsVisible(e.target.checked)}/> Show explanations after release</label></div><p className="admin-form-hint">Choose active questions. Marks are currently distributed equally; negative marks, attempt limit and availability window are stored in the test settings.</p>
         <div className="admin-question-picker"><strong>Questions ({selectedIds.length} selected)</strong>{eligibleQuestions.length===0?<p>No active questions found for this exam. Add questions first.</p>:eligibleQuestions.map(question=><label key={question.id}><input type="checkbox" checked={selectedIds.includes(question.id)} onChange={e=>setSelectedIds(ids=>e.target.checked?[...ids,question.id]:ids.filter(id=>id!==question.id))}/><span>{question.prompt.en||question.prompt.hi||question.id} <small>{question.subject} · {question.topic}</small></span></label>)}</div>
         <button className="btn btn-primary" disabled={busyId==="create" || !examId || !selectedIds.length}>{busyId==="create"?"Creating…":"Create draft"}</button>
       </form>}

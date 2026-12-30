@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.dependencies import get_db, require_admin
 from app.models import AuditLog, Exam, Question, QuestionRevision, Test, TestQuestion, User
-from app.schemas import TestCreateInput
+from app.schemas import ResultReleaseInput, TestCreateInput
 
 router = APIRouter(prefix="/admin/tests", tags=["admin-test-management"])
 
@@ -14,7 +14,10 @@ def serialize_test(test: Test) -> dict:
             "negative_marking": test.negative_marking, "is_paid": test.is_paid,
             "price_paise": test.price_paise, "attempt_limit": test.attempt_limit,
             "question_count": len(test.items), "available_from": test.available_from,
-            "available_until": test.available_until}
+            "available_until": test.available_until,
+            "result_release_mode": test.result_release_mode, "result_release_at": test.result_release_at,
+            "results_published": test.results_published, "answer_key_visible": test.answer_key_visible,
+            "explanations_visible": test.explanations_visible}
 
 @router.get("")
 def list_tests(db: Session = Depends(get_db), _: User = Depends(require_admin)):
@@ -93,3 +96,37 @@ def publish_test(test_id: str, db: Session = Depends(get_db),
     db.commit()
     db.refresh(test)
     return serialize_test(test)
+
+
+@router.patch("/{test_id}/result-settings")
+def update_result_settings(test_id: str, payload: ResultReleaseInput,
+                           db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    test = db.scalar(select(Test).where(Test.id == test_id).with_for_update())
+    if not test:
+        raise HTTPException(status_code=404, detail="Test not found")
+    test.result_release_mode = payload.result_release_mode
+    test.result_release_at = payload.result_release_at
+    test.answer_key_visible = payload.answer_key_visible
+    test.explanations_visible = payload.explanations_visible
+    if payload.result_release_mode != "manual":
+        test.results_published = False
+    db.add(AuditLog(actor_user_id=actor.id, action="test.result_settings_updated",
+                    resource_type="test", resource_id=test.id))
+    db.commit()
+    db.refresh(test)
+    return serialize_test(test)
+
+
+@router.post("/{test_id}/publish-results")
+def publish_results(test_id: str, db: Session = Depends(get_db),
+                    actor: User = Depends(require_admin)):
+    test = db.scalar(select(Test).where(Test.id == test_id).with_for_update())
+    if not test:
+        raise HTTPException(status_code=404, detail="Test not found")
+    if test.result_release_mode != "manual":
+        raise HTTPException(status_code=409, detail="Manual publication is only available in manual release mode")
+    test.results_published = True
+    db.add(AuditLog(actor_user_id=actor.id, action="test.results_published",
+                    resource_type="test", resource_id=test.id))
+    db.commit()
+    return {"published": True, "test_id": test.id}

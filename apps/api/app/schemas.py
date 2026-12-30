@@ -86,6 +86,10 @@ class TestCreateInput(BaseModel):
     is_paid: bool = False
     price_paise: int = Field(default=0, ge=0)
     attempt_limit: int | None = Field(default=None, ge=1)
+    result_release_mode: Literal["immediate", "scheduled", "manual"] = "immediate"
+    result_release_at: datetime | None = None
+    answer_key_visible: bool = True
+    explanations_visible: bool = True
     available_from: datetime | None = None
     available_until: datetime | None = None
     questions: list[TestQuestionInput] = Field(min_length=1, max_length=500)
@@ -98,8 +102,16 @@ class TestCreateInput(BaseModel):
             raise ValueError("Free tests cannot have a price")
         if self.available_from and self.available_until and self.available_until <= self.available_from:
             raise ValueError("Test end must be after its start")
+        if self.result_release_mode == "scheduled" and self.result_release_at is None:
+            raise ValueError("Scheduled result release requires a release date and time")
+        if self.result_release_mode != "scheduled" and self.result_release_at is not None:
+            raise ValueError("A release date is only valid for scheduled release")
         if len({item.question_id for item in self.questions}) != len(self.questions):
             raise ValueError("A question can only appear once in a test")
         if len({item.position for item in self.questions}) != len(self.questions):
             raise ValueError("Question positions must be unique")
+        if sum((item.marks for item in self.questions), Decimal("0.00")) != self.total_marks:
+            raise ValueError("Question marks must add up exactly to total_marks")
+        if any(item.negative_marks != self.negative_marking for item in self.questions):
+            raise ValueError("Question negative marks must match the test-level negative_marking")
         return self

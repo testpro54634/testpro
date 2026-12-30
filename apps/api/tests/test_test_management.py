@@ -35,7 +35,7 @@ def test_admin_can_create_and_publish_a_test_with_versioned_question_links():
         login = client.post("/auth/login", json={"email": "manager@example.com", "password": "a secure password 123"})
         assert login.status_code == 200
         payload = {"exam_id": exam_id, "title": "NTPC Practice 01", "duration_minutes": 45,
-                   "total_marks": 100, "questions": [{"question_id": question_id, "position": 1, "marks": 2}]}
+                   "total_marks": 2, "questions": [{"question_id": question_id, "position": 1, "marks": 2}]}
         created = client.post("/admin/tests", json=payload)
         assert created.status_code == 201
         assert created.json()["status"] == "draft"

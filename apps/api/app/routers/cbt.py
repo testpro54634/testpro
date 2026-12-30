@@ -20,6 +20,15 @@ def as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+def result_is_released(test: Test, now: datetime | None = None) -> bool:
+    now = now or datetime.now(timezone.utc)
+    if test.result_release_mode == "immediate":
+        return True
+    if test.result_release_mode == "manual":
+        return bool(test.results_published)
+    return bool(test.result_release_at and as_utc(test.result_release_at) <= now)
+
+
 def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool = False) -> None:
     items = db.scalars(select(TestQuestion).where(TestQuestion.test_id == test.id)).all()
     answers = {a.test_question_id: a for a in db.scalars(
@@ -54,11 +63,15 @@ def score_attempt(db: Session, attempt: TestAttempt, test: Test, expired: bool =
 def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool = True) -> dict:
     now = datetime.now(timezone.utc)
     remaining = max(0, int((as_utc(attempt.deadline_at) - now).total_seconds()))
+    test = db.get(Test, attempt.test_id)
+    released = result_is_released(test, now)
     result = {"id": attempt.id, "test_id": attempt.test_id, "status": attempt.status,
               "started_at": attempt.started_at, "deadline_at": attempt.deadline_at,
-              "remaining_seconds": remaining, "score": attempt.score,
-              "correct_count": attempt.correct_count, "incorrect_count": attempt.incorrect_count,
-              "unanswered_count": attempt.unanswered_count}
+              "remaining_seconds": remaining, "results_released": released,
+              "score": attempt.score if released else None,
+              "correct_count": attempt.correct_count if released else None,
+              "incorrect_count": attempt.incorrect_count if released else None,
+              "unanswered_count": attempt.unanswered_count if released else None}
     if include_questions and attempt.status == "in_progress":
         rows = db.execute(select(TestQuestion, Question).join(
             Question, Question.id == TestQuestion.question_id
@@ -91,8 +104,9 @@ def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool
 @router.post("/tests/{test_id}/attempts", status_code=201)
 def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     # Serialize attempt creation per test on databases that support row locks.
-    test = db.scalar(select(Test).options(joinedload(Test.items)).where(
-        Test.id == test_id).with_for_update())
+    test = db.scalar(select(Test).where(Test.id == test_id).with_for_update())
+    if test is not None:
+        db.refresh(test, attribute_names=["items"])
     if not test or test.status != "published":
         raise HTTPException(status_code=404, detail="Published test not found")
     if test.is_paid:
@@ -121,7 +135,19 @@ def start_attempt(test_id: str, db: Session = Depends(get_db), user: User = Depe
     attempt = TestAttempt(user_id=user.id, test_id=test.id,
                           deadline_at=now + timedelta(minutes=test.duration_minutes))
     db.add(attempt)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        from sqlalchemy.exc import IntegrityError
+        if isinstance(exc, IntegrityError):
+            concurrent = db.scalar(select(TestAttempt).where(
+                TestAttempt.user_id == user.id, TestAttempt.test_id == test.id,
+                TestAttempt.status == "in_progress").order_by(TestAttempt.started_at.desc()))
+            if concurrent and as_utc(concurrent.deadline_at) > datetime.now(timezone.utc):
+                return serialize_attempt(db, concurrent)
+            raise HTTPException(status_code=409, detail="Attempt could not be started safely") from exc
+        raise
     db.refresh(attempt)
     return serialize_attempt(db, attempt)
 
@@ -209,9 +235,12 @@ def my_attempts(db: Session = Depends(get_db), user: User = Depends(get_current_
         db.commit()
     return [{"id": attempt.id, "test_id": test.id, "test_title": test.title,
              "status": attempt.status, "started_at": attempt.started_at,
-             "submitted_at": attempt.submitted_at, "score": attempt.score,
-             "correct_count": attempt.correct_count, "incorrect_count": attempt.incorrect_count,
-             "unanswered_count": attempt.unanswered_count, "total_marks": test.total_marks}
+             "submitted_at": attempt.submitted_at, "results_released": result_is_released(test),
+             "score": attempt.score if result_is_released(test) else None,
+             "correct_count": attempt.correct_count if result_is_released(test) else None,
+             "incorrect_count": attempt.incorrect_count if result_is_released(test) else None,
+             "unanswered_count": attempt.unanswered_count if result_is_released(test) else None,
+             "total_marks": test.total_marks}
             for attempt, test in rows]
 
 @router.get("/attempts/{attempt_id}/review")
@@ -222,6 +251,9 @@ def review_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = 
         raise HTTPException(status_code=404, detail="Attempt not found")
     if attempt.status == "in_progress":
         raise HTTPException(status_code=409, detail="Results are available after submission")
+    test = db.get(Test, attempt.test_id)
+    if not result_is_released(test):
+        raise HTTPException(status_code=403, detail="Results have not been released")
     items = db.execute(select(TestQuestion, Question).join(
         Question, Question.id == TestQuestion.question_id
     ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
@@ -245,9 +277,9 @@ def review_attempt(attempt_id: str, db: Session = Depends(get_db), user: User = 
             "test_question_id": item.id, "position": item.position,
             "prompt": snapshot["prompt"], "options": snapshot["options"],
             "selected_option_ids": selected, "is_marked_for_review": answer.is_marked_for_review if answer else False,
-            "correct_option_ids": correct_ids,
-            "is_correct": bool(selected) and set(selected) == set(correct_ids),
-            "explanation": snapshot.get("explanation"), "subject": snapshot.get("subject"),
+            **({"correct_option_ids": correct_ids, "is_correct": bool(selected) and set(selected) == set(correct_ids)} if test.answer_key_visible else {}),
+            **({"explanation": snapshot.get("explanation")} if test.explanations_visible else {}),
+            "subject": snapshot.get("subject"),
             "topic": snapshot.get("topic"), "marks": item.marks,
             "negative_marks": item.negative_marks,
         })

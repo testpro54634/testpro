@@ -93,6 +93,7 @@ class Test(Base):
         CheckConstraint("total_marks >= 0", name="ck_tests_marks_nonnegative"),
         CheckConstraint("negative_marking >= 0", name="ck_tests_negative_nonnegative"),
         CheckConstraint("price_paise >= 0", name="ck_tests_price_nonnegative"),
+        CheckConstraint("result_release_mode IN ('immediate', 'scheduled', 'manual')", name="ck_tests_result_release_mode"),
         Index("ix_tests_exam_status", "exam_id", "status"),
     )
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
@@ -106,6 +107,11 @@ class Test(Base):
     is_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     price_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     attempt_limit: Mapped[int | None] = mapped_column(Integer)
+    result_release_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="immediate")
+    result_release_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    results_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    answer_key_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    explanations_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     available_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -162,6 +168,9 @@ class TestAttempt(Base):
     __table_args__ = (
         CheckConstraint("status IN ('in_progress', 'submitted', 'expired')", name="ck_test_attempts_status"),
         Index("ix_test_attempts_user_test", "user_id", "test_id"),
+        Index("uq_test_attempts_one_active", "user_id", "test_id", unique=True,
+              postgresql_where=__import__("sqlalchemy").text("status = 'in_progress'"),
+              sqlite_where=__import__("sqlalchemy").text("status = 'in_progress'")),
     )
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
