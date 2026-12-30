@@ -62,13 +62,25 @@ def serialize_attempt(db: Session, attempt: TestAttempt, include_questions: bool
         ).where(TestQuestion.test_id == attempt.test_id).order_by(TestQuestion.position)).all()
         saved = {a.test_question_id: a.selected_option_ids for a in db.scalars(
             select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id)).all()}
-        result["questions"] = [{"test_question_id": item.id, "position": item.position,
-            "marks": item.marks, "negative_marks": item.negative_marks,
-            "question": {"id": question.id, "type": question.question_type,
-                         "language": question.language, "prompt": question.prompt,
-                         "options": question.options, "subject": question.subject,
-                         "topic": question.topic},
-            "selected_option_ids": saved.get(item.id, [])} for item, question in rows]
+        question_payloads = []
+        for item, question in rows:
+            revision = db.scalar(select(QuestionRevision).where(
+                QuestionRevision.question_id == item.question_id,
+                QuestionRevision.version == item.question_version))
+            snapshot = revision.snapshot if revision else {
+                "question_type": question.question_type, "language": question.language,
+                "prompt": question.prompt, "options": question.options,
+                "subject": question.subject, "topic": question.topic,
+            }
+            question_payloads.append({"test_question_id": item.id, "position": item.position,
+                "marks": item.marks, "negative_marks": item.negative_marks,
+                "question": {"id": question.id, "type": snapshot.get("question_type", question.question_type),
+                             "language": snapshot.get("language", question.language),
+                             "prompt": snapshot["prompt"], "options": snapshot["options"],
+                             "subject": snapshot.get("subject", question.subject),
+                             "topic": snapshot.get("topic", question.topic)},
+                "selected_option_ids": saved.get(item.id, [])})
+        result["questions"] = question_payloads
     return result
 
 
@@ -175,6 +187,14 @@ def my_attempts(db: Session = Depends(get_db), user: User = Depends(get_current_
     rows = db.execute(select(TestAttempt, Test).join(Test, Test.id == TestAttempt.test_id)
                       .where(TestAttempt.user_id == user.id)
                       .order_by(TestAttempt.started_at.desc()).limit(100)).all()
+    now = datetime.now(timezone.utc)
+    changed = False
+    for attempt, test in rows:
+        if attempt.status == "in_progress" and as_utc(attempt.deadline_at) <= now:
+            score_attempt(db, attempt, test, expired=True)
+            changed = True
+    if changed:
+        db.commit()
     return [{"id": attempt.id, "test_id": test.id, "test_title": test.title,
              "status": attempt.status, "started_at": attempt.started_at,
              "submitted_at": attempt.submitted_at, "score": attempt.score,
